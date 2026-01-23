@@ -1,0 +1,18 @@
+[project]
+name = "branched-flow"
+version = "0.1.0"
+description = "Create images based on simulation of branched flows"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numba>=0.63.1", # GPU acceleration and JIT compilation
+    "numpy>=2.0.0", # Core numerical operations and array handling
+    "pillow>=12.1.0", # Image rendering and file export
+    "scipy>=1.13.0", # FFT-based potential field generation
+    "tqdm>=4.67.1", # Progress visualization for simulation chunks
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.14.13",
+]
