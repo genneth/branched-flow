@@ -11,3 +11,14 @@ Particles propagating through a weakly correlated random potential naturally foc
 ```bash
 uv run python main.py --help
 ```
+
+## Environment Setup (Windows)
+
+If you encounter `NvvmSupportError` related to missing CUDA libraries on Windows, you may need to explicitly set the `CUDA_HOME` environment variable to your CUDA Toolkit installation path.
+
+`uv run` automatically loads a `.env` file if present. You can create one in the project root:
+
+```ini
+# .env
+CUDA_HOME="C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.6"
+```

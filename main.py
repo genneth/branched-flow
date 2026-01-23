@@ -1,8 +1,7 @@
 import os
 
-# Manually set CUDA_HOME to ensure Numba finds the toolkit (v12.6)
-# This fixes 'NvvmSupportError' on Windows if PATH is not set correctly.
-os.environ["CUDA_HOME"] = r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.6"
+# Note: On Windows, Numba needs CUDA_HOME to be set.
+# We rely on 'uv run' loading this from the .env file or the system environment.
 
 import numpy as np
 from numba import cuda

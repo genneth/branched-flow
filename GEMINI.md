@@ -39,10 +39,12 @@ The application is structured into modular components to separate the physics ge
     2.  **Robust Normalization:** The image is normalized based on a high percentile (99.9%) of visible pixels to handle extreme dynamic range.
     3.  **Gamma Correction:** Maps the linear physical intensity to perceptual screen space.
 
-### 4. Parallelization (`main.py`)
-*   **Strategy:** Data-parallel execution on the GPU.
-*   **Why:** GPUs are designed for "embarrassingly parallel" tasks like particle simulations. Moving from CPU multiprocessing to GPU acceleration provides a 100x-1000x speedup, enabling higher particle counts and resolution.
-*   **Data Handling:** Potential grids and particle states are transferred to GPU VRAM once at startup. Only the final accumulation buffer is downloaded back to the host for rendering.
+### GPU Environment & Windows Constraints
+*   **CUDA Toolkit:** The simulation requires the NVIDIA GPU Computing Toolkit.
+*   **CUDA_HOME:** On Windows, Numba often fails to find the NVVM compiler unless `CUDA_HOME` is explicitly set. 
+*   **Local Config:** Use a `.env` file (loaded by `uv run`) to set this locally:
+    `CUDA_HOME="C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.6"`
+*   **CI/CD & Portability:** Avoid hardcoding this path in Python source files.
 
 ## Development Standards
 

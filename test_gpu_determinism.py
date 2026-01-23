@@ -1,8 +1,4 @@
 import os
-
-# Manually set CUDA_HOME to ensure Numba finds the toolkit (v12.6)
-os.environ["CUDA_HOME"] = r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.6"
-
 import numpy as np
 import unittest
 from numba import cuda
