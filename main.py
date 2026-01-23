@@ -7,17 +7,17 @@ load_dotenv()
 # Note: On Windows, Numba needs CUDA_HOME to be set.
 # We rely on 'python-dotenv' loading this from the .env file or the system environment.
 
-import numpy as np  # noqa: E402
-from numba import cuda  # noqa: E402
-from potential import generate_potential  # noqa: E402
-from simulation import simulation_kernel  # noqa: E402
-from rendering import Renderer  # noqa: E402
-import time  # noqa: E402
-import argparse  # noqa: E402
-from dataclasses import dataclass, field  # noqa: E402
-from typing import Tuple, List  # noqa: E402
-from tqdm import tqdm  # noqa: E402
-import csv  # noqa: E402
+import numpy as np
+from numba import cuda
+from potential import generate_potential
+from simulation import simulation_kernel
+from rendering import Renderer
+import time
+import argparse
+from dataclasses import dataclass, field
+from typing import Tuple, List
+from tqdm import tqdm
+import csv
 
 
 @dataclass
