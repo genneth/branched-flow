@@ -1,19 +1,23 @@
 import os
+from dotenv import load_dotenv
+
+# Load .env file (if present) to set CUDA_HOME on Windows before Numba initializes
+load_dotenv()
 
 # Note: On Windows, Numba needs CUDA_HOME to be set.
-# We rely on 'uv run' loading this from the .env file or the system environment.
+# We rely on 'python-dotenv' loading this from the .env file or the system environment.
 
-import numpy as np
-from numba import cuda
-from potential import generate_potential
-from simulation import simulation_kernel
-from rendering import Renderer
-import time
-import argparse
-from dataclasses import dataclass, field
-from typing import Tuple, List
-from tqdm import tqdm
-import csv
+import numpy as np  # noqa: E402
+from numba import cuda  # noqa: E402
+from potential import generate_potential  # noqa: E402
+from simulation import simulation_kernel  # noqa: E402
+from rendering import Renderer  # noqa: E402
+import time  # noqa: E402
+import argparse  # noqa: E402
+from dataclasses import dataclass, field  # noqa: E402
+from typing import Tuple, List  # noqa: E402
+from tqdm import tqdm  # noqa: E402
+import csv  # noqa: E402
 
 
 @dataclass
@@ -109,9 +113,13 @@ def main() -> None:
     )
 
     # Physics Tuning
-    parser.add_argument("--friction", type=float, default=0.00025, help="Velocity decay")
+    parser.add_argument(
+        "--friction", type=float, default=0.00025, help="Velocity decay"
+    )
     parser.add_argument("--bias_x", type=float, default=0.0, help="Bias acceleration X")
-    parser.add_argument("--bias_y", type=float, default=0.00018, help="Bias acceleration Y")
+    parser.add_argument(
+        "--bias_y", type=float, default=0.00018, help="Bias acceleration Y"
+    )
 
     parser.add_argument("--seed", type=int, default=12345676578, help="Random seed")
 
@@ -195,7 +203,7 @@ def main() -> None:
 
     # 3. Initialize Particles (CPU)
     print("Initializing particles...")
-    
+
     # Use modern PCG64 Generator
     rng = np.random.default_rng(config.potential_seed)
 
@@ -207,9 +215,7 @@ def main() -> None:
     centers = offsets * config.height
 
     assigned_centers = centers[rng.integers(0, n_sources, config.total_particles)]
-    init_y = assigned_centers + rng.normal(
-        0, source_spread, config.total_particles
-    )
+    init_y = assigned_centers + rng.normal(0, source_spread, config.total_particles)
     init_y = np.clip(init_y, 0, config.height - 1)
     init_x = np.zeros(config.total_particles)
 
@@ -335,11 +341,11 @@ def main() -> None:
             dict_writer = csv.DictWriter(f, fieldnames=keys)
             dict_writer.writeheader()
             dict_writer.writerows(profile_data)
-        
+
         # Print summary
         avg_gpu = np.mean([d["gpu_time_ms"] for d in profile_data])
         avg_overhead = np.mean([d["overhead_ms"] for d in profile_data])
-        print(f"\n--- Profiling Summary ---")
+        print("\n--- Profiling Summary ---")
         print(f"Avg GPU Time per Chunk: {avg_gpu:.3f} ms")
         print(f"Avg Launch Overhead:    {avg_overhead:.3f} ms")
         print(f"Log saved to: {os.path.abspath(log_path)}")

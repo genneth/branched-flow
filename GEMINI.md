@@ -42,8 +42,10 @@ The application is structured into modular components to separate the physics ge
 ### GPU Environment & Windows Constraints
 *   **CUDA Toolkit:** The simulation requires the NVIDIA GPU Computing Toolkit.
 *   **CUDA_HOME:** On Windows, Numba often fails to find the NVVM compiler unless `CUDA_HOME` is explicitly set. 
-*   **Local Config:** Use a `.env` file (loaded by `uv run`) to set this locally:
-    `CUDA_HOME="C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.6"`
+*   **Local Config:** Use a `.env` file to set this locally:
+    `CUDA_HOME="C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.6"`
+    The project uses `python-dotenv` to load this automatically.
+    *Note: Use forward slashes to avoid escape sequence issues (like `\v`).*
 *   **CI/CD & Portability:** Avoid hardcoding this path in Python source files.
 
 ## Development Standards

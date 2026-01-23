@@ -1,7 +1,11 @@
-import os
-import numpy as np
-import unittest
-from numba import cuda
+from dotenv import load_dotenv
+
+# Load .env explicitly for test execution
+load_dotenv()
+
+import numpy as np  # noqa: E402
+import unittest  # noqa: E402
+from numba import cuda  # noqa: E402
 
 
 class TestGPUDeterminism(unittest.TestCase):

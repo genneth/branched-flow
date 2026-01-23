@@ -3,9 +3,7 @@ import math
 
 
 @cuda.jit(device=True)
-def interpolate_bilinear(
-    grid, y: float, x: float, height: int, width: int
-) -> float:
+def interpolate_bilinear(grid, y: float, x: float, height: int, width: int) -> float:
     """
     Bilinear interpolation on a 2D grid.
     Returns 0.0 if out of bounds.
