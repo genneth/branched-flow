@@ -127,7 +127,7 @@ def main() -> None:
         "--theme",
         type=str,
         default="fire",
-        choices=["fire", "ocean", "viridis_approx", "sunset", "grayscale"],
+        choices=["fire", "ocean", "viridis", "sunset", "grayscale"],
         help="Color theme for rendering",
     )
 

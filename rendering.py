@@ -1,4 +1,5 @@
 import numpy as np
+import colour
 from PIL import Image
 from typing import Optional, Dict, List, Tuple
 
@@ -9,33 +10,34 @@ class Renderer:
     # Positions must be sorted 0.0 -> 1.0. Colors are 0.0 -> 1.0.
     THEMES: Dict[str, List[Tuple[float, Tuple[float, float, float]]]] = {
         "fire": [
-            (0.0, (0.0, 0.0, 0.0)),  # Black
-            (0.33, (1.0, 0.0, 0.0)),  # Red
-            (0.66, (1.0, 0.5, 0.0)),  # Orange
-            (1.0, (1.0, 1.0, 1.0)),  # White
+            (0.0, (0.00000, 0.00000, 0.00000)),
+            (0.33, (0.62793, 0.22489, 0.12580)),
+            (0.66, (0.73113, 0.11259, 0.14814)),
+            (1.0, (1.00000, 0.00000, -0.00011)),
         ],
         "ocean": [
-            (0.0, (0.00, 0.02, 0.05)),  # Deep Abyssal Blue
-            (0.3, (0.00, 0.15, 0.40)),  # Dark Blue
-            (0.6, (0.00, 0.55, 0.75)),  # Cyan
-            (1.0, (0.85, 0.95, 1.00)),  # White Caps
+            (0.0, (0.11106, -0.01223, -0.02379)),
+            (0.3, (0.29255, -0.02062, -0.11810)),
+            (0.6, (0.60312, -0.07483, -0.10001)),
+            (1.0, (0.94719, -0.02081, -0.02425)),
         ],
-        "viridis_approx": [
-            (0.0, (0.267, 0.004, 0.329)),  # Dark Purple
-            (0.33, (0.229, 0.322, 0.545)),  # Blue
-            (0.66, (0.127, 0.600, 0.500)),  # Green
-            (1.0, (0.993, 0.906, 0.144)),  # Yellow
+        "viridis": [
+            (0.0, (0.28536, 0.10164, -0.09106)),
+            (0.25, (0.44643, -0.00570, -0.09883)),
+            (0.5, (0.59309, -0.09192, -0.01973)),
+            (0.75, (0.74689, -0.14084, 0.09934)),
+            (1.0, (0.91807, -0.03883, 0.18182)),
         ],
         "sunset": [
-            (0.0, (0.10, 0.00, 0.15)),  # Deep Purple
-            (0.3, (0.50, 0.00, 0.30)),  # Magenta
-            (0.6, (1.00, 0.40, 0.20)),  # Coral/Orange
-            (0.85, (1.00, 0.85, 0.30)),  # Gold
-            (1.0, (1.00, 1.00, 0.90)),  # White/Yellow
+            (0.0, (0.16370, 0.05522, -0.06026)),
+            (0.3, (0.39188, 0.16066, -0.01913)),
+            (0.6, (0.69794, 0.15550, 0.12134)),
+            (0.85, (0.89308, -0.00941, 0.15733)),
+            (1.0, (0.99334, -0.00970, 0.03164)),
         ],
         "grayscale": [
-            (0.0, (0.0, 0.0, 0.0)),
-            (1.0, (1.0, 1.0, 1.0)),
+            (0.0, (0.00000, 0.00000, 0.00000)),
+            (1.0, (1.00000, 0.00000, -0.00011)),
         ],
     }
 
@@ -71,27 +73,31 @@ class Renderer:
 
     def _apply_theme(self, data: np.ndarray, theme_name: str) -> np.ndarray:
         """
-        Apply a color theme to the normalized data [0, 1].
+        Apply a color theme to the normalized data [0, 1] using Oklab interpolation.
         Returns an (H, W, 3) float array in RGB.
         """
         stops = self.THEMES.get(theme_name, self.THEMES["fire"])
 
         # Separate positions and colors
-        xp = [stop[0] for stop in stops]
-        fp_r = [stop[1][0] for stop in stops]
-        fp_g = [stop[1][1] for stop in stops]
-        fp_b = [stop[1][2] for stop in stops]
+        xp = np.array([stop[0] for stop in stops])
+        oklab_stops = np.array([stop[1] for stop in stops])
 
-        # Interpolate each channel
-        # np.interp works on flattened arrays, so we flatten, interpolate, then reshape
+        # Interpolate each channel in Oklab space
         flat_data = data.ravel()
-        r = np.interp(flat_data, xp, fp_r)
-        g = np.interp(flat_data, xp, fp_g)
-        b = np.interp(flat_data, xp, fp_b)
+        l_chan = np.interp(flat_data, xp, oklab_stops[:, 0])
+        a_chan = np.interp(flat_data, xp, oklab_stops[:, 1])
+        b_chan = np.interp(flat_data, xp, oklab_stops[:, 2])
 
-        # Stack and reshape back to image
-        rgb = np.stack([r, g, b], axis=-1)
-        return rgb.reshape(data.shape + (3,))
+        # Stack to create Oklab image (N, 3)
+        oklab_flat = np.stack([l_chan, a_chan, b_chan], axis=-1)
+
+        # Convert back to sRGB
+        # Oklab -> XYZ -> sRGB (encoded)
+        xyz_flat = colour.Oklab_to_XYZ(oklab_flat)
+        rgb_flat = colour.XYZ_to_sRGB(xyz_flat)
+
+        # Reshape back to image dimensions
+        return rgb_flat.reshape(data.shape + (3,))
 
     def get_image(
         self,

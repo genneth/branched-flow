@@ -5,6 +5,7 @@ description = "Create images based on simulation of branched flows"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "colour-science>=0.4.7",
     "numba>=0.63.1", # GPU acceleration and JIT compilation
     "numpy>=2.0.0", # Core numerical operations and array handling
     "pillow>=12.1.0", # Image rendering and file export
