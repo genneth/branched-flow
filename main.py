@@ -334,9 +334,13 @@ def main() -> None:
     renderer = Renderer(config.width, config.height)
     renderer.accumulation_buffer = accumulation_host
 
-    img = renderer.get_image(exposure=1.5, gamma=1.8, color_map=args.theme)
     output_path = args.output
-    img.save(output_path)
+    if output_path.lower().endswith(".exr"):
+        renderer.save_exr(output_path)
+    else:
+        img = renderer.get_image(exposure=1.5, gamma=1.8, color_map=args.theme)
+        img.save(output_path)
+
     print(f"Saved to {os.path.abspath(output_path)}")
 
     # 8. Save Profile Data

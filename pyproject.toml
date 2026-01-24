@@ -8,6 +8,7 @@ dependencies = [
     "colour-science>=0.4.7",
     "numba>=0.63.1", # GPU acceleration and JIT compilation
     "numpy>=2.0.0", # Core numerical operations and array handling
+    "openexr>=3.4.4", # High-dynamic-range image file format support
     "pillow>=12.1.0", # Image rendering and file export
     "python-dotenv>=1.2.1", # Load environment variables (CUDA_HOME) from .env
     "scipy>=1.13.0", # FFT-based potential field generation

@@ -1,5 +1,7 @@
 import numpy as np
 import colour
+import OpenEXR
+import Imath
 from PIL import Image
 from typing import Optional, Dict, List, Tuple
 
@@ -50,6 +52,20 @@ class Renderer:
         self.accumulation_buffer: np.ndarray = np.zeros(
             (height, width), dtype=np.float64
         )
+
+    def save_exr(self, file_path: str) -> None:
+        """
+        Saves the raw accumulation buffer to a single-channel 32-bit float EXR file.
+        """
+        data = self.accumulation_buffer.astype(np.float32)
+        header = OpenEXR.Header(self.width, self.height)
+        header["channels"] = {
+            "Y": Imath.Channel(Imath.PixelType(Imath.PixelType.FLOAT))
+        }
+
+        exr = OpenEXR.OutputFile(file_path, header)
+        exr.writePixels({"Y": data.tobytes()})
+        exr.close()
 
     def accumulate(self, positions: np.ndarray, weight: float = 1.0) -> None:
         """
