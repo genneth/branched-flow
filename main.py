@@ -134,6 +134,12 @@ def main() -> None:
     parser.add_argument(
         "--profile", action="store_true", help="Enable performance logging"
     )
+    parser.add_argument(
+        "--output",
+        type=str,
+        default="branched_flow_gpu.png",
+        help="Output image filename",
+    )
 
     args = parser.parse_args()
 
@@ -329,13 +335,13 @@ def main() -> None:
     renderer.accumulation_buffer = accumulation_host
 
     img = renderer.get_image(exposure=1.5, gamma=1.8, color_map=args.theme)
-    output_path = "branched_flow_gpu.png"
+    output_path = args.output
     img.save(output_path)
     print(f"Saved to {os.path.abspath(output_path)}")
 
     # 8. Save Profile Data
     if config.profile and profile_data:
-        log_path = "profile_log.csv"
+        log_path = f"profile_log_{os.path.splitext(os.path.basename(output_path))[0]}.csv"
         keys = profile_data[0].keys()
         with open(log_path, "w", newline="") as f:
             dict_writer = csv.DictWriter(f, fieldnames=keys)

@@ -77,8 +77,9 @@ We use `ruff` for fast linter and formatting.
         *   `--total_time`: Duration of simulation (default 3000.0).
         *   `--dt`: Integration time step (default 0.1).
         *   `--width`: Output width (default 2560).
-        *   `--height`: Output height (default 1440).
-        *   `--corr_len`: Correlation length (default 100.0).
+        * `--height`: Output height (default 1440).
+        * `--output`: Output image filename (default "branched_flow_gpu.png").
+        * `--corr_len`: Correlation length (default 100.0).
         *   `--source_spread`: Particle source spread (default 0.000001).
         *   `--angle_spread`: Particle angular spread (default 0.05).
         *   `--friction`: Drag coefficient (default 0.00025).
