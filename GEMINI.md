@@ -55,15 +55,16 @@ We employ a "Raw-First" workflow designed to separate the expensive physical sim
 ### Workflow Overview
 
 1.  **Simulation (`main.py`):** Generates a 32-bit floating-point "Digital Negative" (`.exr`). This file preserves the full dynamic range of the simulation (often exceeding 10,000:1 contrast ratios).
-2.  **Conversion (Post-Process):** Specialized scripts convert this raw data into delivery formats (HDR AVIF for OLEDs, SDR PNG for web).
+2.  **Conversion (Post-Process):** A unified script converts this raw data into two complementary high-fidelity formats:
+    *   **HDR AVIF:** True 10-bit HDR (Rec.2020 / PQ) for modern OLED displays.
+    *   **UltraHDR JPEG:** A backward-compatible JPEG with an embedded Gain Map, viewable on standard screens as SDR and on supported displays as HDR.
 
 ### Tooling Strategy & Rationale
 
-*   **OpenEXR:** The industry standard for High Dynamic Range imaging. It allows us to store the linear physical intensity of the simulation without clipping or gamma compression.
-*   **FFmpeg (with `libsvtav1` + `zscale`):** 
-    *   **Why?** Most standard image libraries (like Pillow) lack the sophisticated support for Rec.2020 color spaces, PQ (Perceptual Quantizer) transfer functions, and HDR metadata signaling required for modern HDR displays.
-    *   **Pipeline:** We feed linear floating-point data to FFmpeg, use `zscale` for precise colorspace transformation (Linear RGB -> BT.2020 PQ), and `libsvtav1` for high-efficiency, 10-bit AV1 encoding.
-*   **Colour-Science:** Used in Python for accurate, perceptually uniform color mapping (Oklab/Okhsl) before handing off to the encoder.
+*   **OpenEXR:** The industry standard for High Dynamic Range imaging. It stores the linear physical intensity of the simulation without clipping or gamma compression.
+*   **Imagecodecs (UltraHDR):** We use the `imagecodecs` library to encode **UltraHDR (JPEG-R)** directly from Python. This embeds a gain map into a standard JPEG, allowing a single file to look correct on both SDR and HDR displays.
+*   **FFmpeg (libsvtav1):** Used for creating the **AVIF** master. We feed linear floating-point data to FFmpeg, use `zscale` for precise colorspace transformation (Linear RGB -> BT.2020 PQ), and `libsvtav1` for high-efficiency, 10-bit AV1 encoding.
+*   **Colour-Science:** Used for precise, perceptually uniform color mapping (Oklab/Okhsl) before encoding.
 
 ### Detailed Pipeline
 
@@ -73,18 +74,17 @@ Always start by generating the EXR master.
 uv run python main.py --output branched_flow.exr
 ```
 
-#### 2. Create HDR Wallpaper (AVIF)
-Optimized for modern OLED displays (Rec.2020 Color, PQ EOTF).
+#### 2. Create HDR Wallpapers (Dual Format)
+Run the conversion script to generate both **AVIF** and **UltraHDR JPEG** simultaneously.
+
 *   **Script:** `convert_hdr.py`
-*   **Process:** 
-    1.  Loads EXR.
-    2.  Applies theme in Linear BT.2020 space.
-    3.  Scales brightness so the 98th percentile hits "Diffuse White" (203 nits), allowing caustics to push much higher (e.g., 1000+ nits).
-    4.  Pipes to FFmpeg for 10-bit PQ AV1 encoding.
 *   **Command:**
 ```sh
 uv run python convert_hdr.py branched_flow.exr
 ```
+*   **Outputs:**
+    *   `branched_flow.avif`: Pure HDR signal (requires HDR display).
+    *   `branched_flow.jpg`: Hybrid UltraHDR (compatible with everything, enhanced on HDR).
 
 #### 3. Create SDR Image (PNG)
 Standard sRGB image for general compatibility.

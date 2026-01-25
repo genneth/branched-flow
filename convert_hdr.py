@@ -2,12 +2,14 @@ import argparse
 import sys
 import os
 import subprocess
+import numpy as np
+import imagecodecs
 from conversion_utils import load_and_scale, save_temp_exr
 
-def convert_to_hdr(input_file, output_file, target_nits=203.0, theme="grayscale", rotate=0, percentile=98.0):
+def convert_to_avif(input_file, output_file, target_nits=203.0, theme="grayscale", rotate=0, percentile=98.0):
     # 1. Load and Scale in Python
     # HDR Mode: Fixed Gamma 1.0 (Linear Physics)
-    print(f"Processing (HDR) {input_file}...")
+    print(f"Processing (AVIF HDR) {input_file}...")
     try:
         scaled_data = load_and_scale(input_file, target_nits, theme=theme, gamma=1.0, rotate=rotate, percentile=percentile)
     except Exception as e:
@@ -22,7 +24,26 @@ def convert_to_hdr(input_file, output_file, target_nits=203.0, theme="grayscale"
         print(f"Error saving temp EXR: {e}")
         sys.exit(1)
 
-    # 3. Construct FFmpeg Command
+    # 3. Define HDR Metadata for Signaling
+    # BT.2020 Primaries
+    primaries = "G(0.170,0.797)B(0.131,0.046)R(0.708,0.292)WP(0.3127,0.3290)"
+    # Luminance: L(max, min). We match target_nits for max.
+    luminance = f"L({target_nits},0.0001)" 
+    mastering_display_str = f"{primaries}{luminance}"
+    # Content Light Level: MaxCLL, MaxFALL (Approximate MaxFALL as 1/2 of MaxCLL for now)
+    content_light_str = f"{int(target_nits)},{int(target_nits/2)}"
+
+    svt_params = (
+        "avif=1:"
+        "enable-hdr=1:"
+        f"mastering-display={mastering_display_str}:"
+        f"content-light={content_light_str}:"
+        "color-primaries=9:"
+        "transfer-characteristics=16:"
+        "matrix-coefficients=9"
+    )
+
+    # 4. Construct FFmpeg Command
     # We are providing Linear BT.2020 RGB in the EXR.
     ffmpeg_cmd = [
         "ffmpeg", "-y",
@@ -33,8 +54,8 @@ def convert_to_hdr(input_file, output_file, target_nits=203.0, theme="grayscale"
         "-still-picture", "1",
         "-preset", "8",
         "-crf", "10",
-        "-svtav1-params", "avif=1",
-        # Metadata Signaling
+        "-svtav1-params", svt_params,
+        # Container-level Metadata Signaling
         "-color_primaries", "bt2020",
         "-color_trc", "smpte2084",
         "-colorspace", "bt2020nc",
@@ -54,14 +75,58 @@ def convert_to_hdr(input_file, output_file, target_nits=203.0, theme="grayscale"
         if os.path.exists(temp_file):
             os.remove(temp_file)
 
+def convert_to_ultrahdr(input_file, output_file, target_nits=203.0, theme="fire", rotate=0, percentile=98.0):
+    try:
+        # 1. Generate HDR Version (Linear BT.2020, Scaled where 1.0 = 100 nits)
+        print(f"Processing (Ultra HDR) {input_file}...")
+        print(f"Target Peak Brightness: {target_nits} nits")
+        
+        hdr_data = load_and_scale(
+            input_file, 
+            target_nits=target_nits, 
+            theme=theme, 
+            gamma=1.0, # Linear
+            rotate=rotate, 
+            percentile=percentile
+        )
+        
+        # 2. Prepare Data for imagecodecs (RGBA float16)
+        height, width, channels = hdr_data.shape
+        rgba_data = np.zeros((height, width, 4), dtype=np.float16)
+        
+        # Copy RGB channels
+        rgba_data[..., 0:3] = hdr_data.astype(np.float16)
+        # Set Alpha to 1.0
+        rgba_data[..., 3] = 1.0
+
+        print(f"Encoding Ultra HDR (Size: {width}x{height})...")
+        
+        # 3. Encode using imagecodecs
+        # We assume the input data where 1.0 = SDR White (100 nits).
+        # We specify BT.2100 (BT.2020 primaries) and Linear Transfer.
+        encoded_jpeg = imagecodecs.ultrahdr_encode(
+            rgba_data,
+            gamut=imagecodecs.ULTRAHDR.CG.BT_2100,
+            transfer=imagecodecs.ULTRAHDR.CT.LINEAR
+        )
+        
+        # 4. Save
+        with open(output_file, "wb") as f:
+            f.write(encoded_jpeg)
+            
+        print(f"\nSuccess! Ultra HDR JPEG saved to {output_file}")
+
+    except Exception as e:
+        print(f"Error: {e}")
+        sys.exit(1)
+
 def main():
-    parser = argparse.ArgumentParser(description="Convert EXR to true HDR AVIF (PQ/BT.2020).")
+    parser = argparse.ArgumentParser(description="Convert EXR to HDR (generates both AVIF and UltraHDR JPEG).")
     parser.add_argument("input", help="Input EXR file path")
-    parser.add_argument("--output", "-o", help="Output AVIF file path")
-    parser.add_argument("--nits", type=float, default=203.0, help="Target brightness in nits for the specified percentile (default: 203.0, typical Diffuse White).")
-    parser.add_argument("--theme", default="fire", help="Color theme to apply (fire, ocean, viridis, sunset, grayscale).")
+    parser.add_argument("--nits", type=float, default=203.0, help="Target brightness in nits for the specified percentile (default: 203.0).")
+    parser.add_argument("--theme", default="fire", help="Color theme to apply.")
     parser.add_argument("--rotate", type=int, choices=[0, 90, 180, 270], default=0, help="Rotate image counter-clockwise by degrees.")
-    parser.add_argument("--percentile", type=float, default=98.0, help="Percentile of intensity to map to the target nits (default: 98.0 for HDR).")
+    parser.add_argument("--percentile", type=float, default=98.0, help="Percentile of intensity to map to the target nits (default: 98.0).")
     
     args = parser.parse_args()
     
@@ -69,12 +134,23 @@ def main():
         print(f"Error: Input file {args.input} not found.")
         sys.exit(1)
 
-    output_path = args.output
-    if not output_path:
-        base, _ = os.path.splitext(args.input)
-        output_path = base + ".avif"
+    # Derive base output filename from input
+    base_name, _ = os.path.splitext(args.input)
     
-    convert_to_hdr(args.input, output_path, args.nits, args.theme, args.rotate, args.percentile)
+    output_avif = base_name + ".avif"
+    output_jpg = base_name + ".jpg"
+
+    print("=== Starting Dual Format HDR Conversion ===")
+    
+    # 1. Convert to AVIF
+    convert_to_avif(args.input, output_avif, args.nits, args.theme, args.rotate, args.percentile)
+    
+    print("-" * 40)
+    
+    # 2. Convert to UltraHDR JPEG
+    convert_to_ultrahdr(args.input, output_jpg, args.nits, args.theme, args.rotate, args.percentile)
+    
+    print("=== All Conversions Complete ===")
 
 if __name__ == "__main__":
     main()

@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "colour-science>=0.4.7",
+    "imagecodecs>=2026.1.14",
     "numba>=0.63.1", # GPU acceleration and JIT compilation
     "numpy>=2.0.0", # Core numerical operations and array handling
     "openexr>=3.4.4", # High-dynamic-range image file format support
