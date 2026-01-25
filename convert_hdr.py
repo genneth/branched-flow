@@ -152,7 +152,7 @@ def main():
             target_nits=args.nits,
             theme=args.theme,
             percentile=args.percentile,
-            target_cs=colour.RGB_COLOURSPACES["ITU-R BT.2020"],
+            target_cs=colour.RGB_COLOURSPACES["sRGB"],
         )
 
         height, width, _ = hdr_data.shape
@@ -163,7 +163,7 @@ def main():
         print("Encoding Ultra HDR...")
         encoded_jpeg = imagecodecs.ultrahdr_encode(
             rgba_data,
-            gamut=imagecodecs.ULTRAHDR.CG.BT_2100,
+            gamut=imagecodecs.ULTRAHDR.CG.BT_709,
             transfer=imagecodecs.ULTRAHDR.CT.LINEAR,
         )
 
