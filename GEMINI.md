@@ -23,7 +23,7 @@ The application is structured into modular components to separate the physics ge
 *   **Why:** Generating the field in the frequency domain (Fourier Transform) allows precise, direct control over the **Correlation Length**. This parameter is the "secret sauce" of branched flow. FFT is also significantly faster ($O(N \log N)$) than spatial convolution methods for large grids ($2560 \times 1440$).
 
 ### 2. GPU Simulation (`simulation.py`)
-*   **Model:** Classical Hamiltonian Dynamics ($\\dot{\\vec{x}} = \\vec{v}, \\dot{\\vec{v}} = -\\nabla V$) with optional artistic forces.
+*   **Model:** Classical Hamiltonian Dynamics ($\dot{\vec{x}} = \vec{v}, \dot{\vec{v}} = -\nabla V$) with optional artistic forces.
 *   **Technology:** **Numba CUDA**. The simulation runs entirely on the GPU, allowing millions of particles to be updated in parallel.
 *   **Integrator:** Semi-implicit Euler (Velocity Verlet variant) implemented as a fused CUDA kernel.
 *   **Optimization:**
@@ -48,14 +48,64 @@ The application is structured into modular components to separate the physics ge
     *Note: Use forward slashes to avoid escape sequence issues (like `\v`).*
 *   **CI/CD & Portability:** Avoid hardcoding this path in Python source files.
 
+## High-Performance HDR Workflow
+
+We employ a "Raw-First" workflow designed to separate the expensive physical simulation from the artistic tone-mapping and formatting. This allows for rapid iteration on the visual "look" without re-running the physics engine.
+
+### Workflow Overview
+
+1.  **Simulation (`main.py`):** Generates a 32-bit floating-point "Digital Negative" (`.exr`). This file preserves the full dynamic range of the simulation (often exceeding 10,000:1 contrast ratios).
+2.  **Conversion (Post-Process):** Specialized scripts convert this raw data into delivery formats (HDR AVIF for OLEDs, SDR PNG for web).
+
+### Tooling Strategy & Rationale
+
+*   **OpenEXR:** The industry standard for High Dynamic Range imaging. It allows us to store the linear physical intensity of the simulation without clipping or gamma compression.
+*   **FFmpeg (with `libsvtav1` + `zscale`):** 
+    *   **Why?** Most standard image libraries (like Pillow) lack the sophisticated support for Rec.2020 color spaces, PQ (Perceptual Quantizer) transfer functions, and HDR metadata signaling required for modern HDR displays.
+    *   **Pipeline:** We feed linear floating-point data to FFmpeg, use `zscale` for precise colorspace transformation (Linear RGB -> BT.2020 PQ), and `libsvtav1` for high-efficiency, 10-bit AV1 encoding.
+*   **Colour-Science:** Used in Python for accurate, perceptually uniform color mapping (Oklab/Okhsl) before handing off to the encoder.
+
+### Detailed Pipeline
+
+#### 1. Generate Raw Simulation
+Always start by generating the EXR master.
+```sh
+uv run python main.py --output branched_flow.exr
+```
+
+#### 2. Create HDR Wallpaper (AVIF)
+Optimized for modern OLED displays (Rec.2020 Color, PQ EOTF).
+*   **Script:** `convert_hdr.py`
+*   **Process:** 
+    1.  Loads EXR.
+    2.  Applies theme in Linear BT.2020 space.
+    3.  Scales brightness so the 98th percentile hits "Diffuse White" (203 nits), allowing caustics to push much higher (e.g., 1000+ nits).
+    4.  Pipes to FFmpeg for 10-bit PQ AV1 encoding.
+*   **Command:**
+```sh
+uv run python convert_hdr.py branched_flow.exr
+```
+
+#### 3. Create SDR Image (PNG)
+Standard sRGB image for general compatibility.
+*   **Script:** `convert_sdr.py`
+*   **Process:**
+    1.  Loads EXR.
+    2.  Tone-maps to Linear sRGB.
+    3.  Applies Gamma 2.2 for display.
+*   **Command:**
+```sh
+uv run python convert_sdr.py branched_flow.exr
+```
+
 ## Development Standards
 
 ### Determinism & Verification
 *   **Bit-Exact Reproducibility:** Given the same seed and parameters, the simulation must produce identical results.
 *   **Verification:** Run the GPU determinism test to verify consistent output:
-    ```sh
-    uv run python test_gpu_determinism.py
-    ```
+```sh
+uv run python test_gpu_determinism.py
+```
 
 ### Linting & Formatting
 We use `ruff` for fast linter and formatting.
@@ -70,58 +120,5 @@ We use `ruff` for fast linter and formatting.
 ## Operational Guide
 
 *   **Runtime:** Use `uv run python main.py` to execute.
-*   **Configuration:** 
-    *   Use CLI arguments for common settings: `uv run python main.py --help`
-    *   Key Arguments:
-        *   `--particles`: Total particle count (default 100000).
-        *   `--total_time`: Duration of simulation (default 3000.0).
-        *   `--dt`: Integration time step (default 0.1).
-        *   `--width`: Output width (default 2560).
-        * `--height`: Output height (default 1440).
-        * `--output`: Output image filename (default "branched_flow_gpu.png").
-        * `--corr_len`: Correlation length (default 100.0).
-        *   `--source_spread`: Particle source spread (default 0.000001).
-        *   `--angle_spread`: Particle angular spread (default 0.05).
-        *   `--friction`: Drag coefficient (default 0.00025).
-        *   `--bias_x`: Directional bias X (default 0.0).
-        *   `--bias_y`: Directional bias Y (default 0.00018).
-        *   `--mean_angle`: Emission direction (default -0.3).
-        *   `--seed`: Random seed for reproducibility (default 12345676578).
+*   **Configuration:** Use CLI arguments for customization: `uv run python main.py --help`.
 *   **Dependencies:** Managed via `uv` and `pyproject.toml`. Requires a CUDA-capable GPU and the CUDA Toolkit (recommended v12.6).
-
-## Beta HDR Workflow
-
-A high-dynamic-range (HDR) workflow is available for creating wallpapers that take full advantage of modern OLED displays (like Pixel 9a).
-
-### Script: `convert_hdr.py`
-Converts raw 32-bit float EXR simulations into:
-1.  **HDR AVIF:** 10-bit PQ / Rec.2020 with unclipped highlights.
-2.  **SDR PNG:** Standard sRGB for compatibility.
-
-### Dependencies
-*   **FFmpeg:** Must be installed and in your system PATH.
-    *   **Required Libraries:** `libsvtav1` (for AVIF encoding) and `zscale` (for color space conversion).
-
-### Usage
-**Generate Simulation (EXR):**
-```sh
-uv run python main.py --width 1080 --height 2424 --output wallpaper.exr
-```
-
-**Convert to HDR (AVIF):**
-```sh
-uv run python convert_hdr.py wallpaper.exr --theme sunset --nits 203 --percentile 90 --rotate 90
-```
-*   `--nits`: Target brightness for the specified percentile (Diffuse White).
-*   `--percentile`: Intensity level to anchor to the target nits (default 90.0). Highlights above this will be brighter.
-*   `--rotate`: Rotate image (e.g., 90 for landscape -> portrait).
-
-**Convert to SDR (PNG):**
-```sh
-uv run python convert_hdr.py wallpaper.exr --sdr --theme sunset --rotate 90
-```
-
-### Key Features
-*   **Unclipped Highlights:** Preserves the extreme brightness of caustics for HDR displays.
-*   **Oklab Themes:** Smooth, perceptually uniform color gradients.
-*   **Unified Pipeline:** Handles both HDR and SDR from the same high-bit-depth source.

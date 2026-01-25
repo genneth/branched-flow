@@ -137,7 +137,7 @@ def main() -> None:
     parser.add_argument(
         "--output",
         type=str,
-        default="branched_flow_gpu.png",
+        default="branched_flow.png",
         help="Output image filename",
     )
 
@@ -335,13 +335,18 @@ def main() -> None:
     renderer.accumulation_buffer = accumulation_host
 
     output_path = args.output
-    if output_path.lower().endswith(".exr"):
-        renderer.save_exr(output_path)
-    else:
-        img = renderer.get_image(exposure=1.5, gamma=1.8, color_map=args.theme)
-        img.save(output_path)
+    base, _ = os.path.splitext(output_path)
+    exr_path = base + ".exr"
+    
+    # Always save raw data
+    renderer.save_exr(exr_path)
+    print(f"Saved raw simulation to {os.path.abspath(exr_path)}")
 
-    print(f"Saved to {os.path.abspath(output_path)}")
+    # If the requested output format was not EXR, render the preview image too
+    if output_path.lower() != exr_path.lower():
+        img = renderer.get_image(exposure=1.5, gamma=2.2, color_map=args.theme)
+        img.save(output_path)
+        print(f"Saved preview image to {os.path.abspath(output_path)}")
 
     # 8. Save Profile Data
     if config.profile and profile_data:
