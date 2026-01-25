@@ -4,6 +4,7 @@ import os
 import subprocess
 import numpy as np
 import imagecodecs
+import colour
 from conversion_utils import load_and_scale, save_temp_exr
 
 def convert_to_avif(input_file, output_file, target_nits=203.0, theme="grayscale", rotate=0, percentile=98.0):
@@ -11,7 +12,14 @@ def convert_to_avif(input_file, output_file, target_nits=203.0, theme="grayscale
     # HDR Mode: Fixed Gamma 1.0 (Linear Physics)
     print(f"Processing (AVIF HDR) {input_file}...")
     try:
-        scaled_data = load_and_scale(input_file, target_nits, theme=theme, gamma=1.0, rotate=rotate, percentile=percentile)
+        scaled_data = load_and_scale(
+            input_file, 
+            target_nits, 
+            theme=theme, 
+            rotate=rotate, 
+            percentile=percentile,
+            target_cs=colour.RGB_COLOURSPACES['ITU-R BT.2020']
+        )
     except Exception as e:
         print(f"Error processing EXR: {e}")
         sys.exit(1)
@@ -85,9 +93,9 @@ def convert_to_ultrahdr(input_file, output_file, target_nits=203.0, theme="fire"
             input_file, 
             target_nits=target_nits, 
             theme=theme, 
-            gamma=1.0, # Linear
             rotate=rotate, 
-            percentile=percentile
+            percentile=percentile,
+            target_cs=colour.RGB_COLOURSPACES['ITU-R BT.2020']
         )
         
         # 2. Prepare Data for imagecodecs (RGBA float16)

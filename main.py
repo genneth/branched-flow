@@ -12,6 +12,7 @@ from numba import cuda
 from potential import generate_potential
 from simulation import simulation_kernel
 from rendering import Renderer
+from conversion_utils import get_srgb_profile
 import time
 import argparse
 from dataclasses import dataclass, field
@@ -247,7 +248,6 @@ def main() -> None:
 
     # Accumulation Buffer on GPU (float64 for atomic precision)
     # Note: cuda.atomic.add supports float64 on Pascal+ (GTX 10 series+).
-    d_accumulation = cuda.device_array((config.height, config.width), dtype=np.float64)
     # Zero it out (device_array content is undefined)
     # Actually, let's use to_device with a zeroed array to be safe and simple
     accumulation_host = np.zeros((config.height, config.width), dtype=np.float64)
@@ -344,8 +344,15 @@ def main() -> None:
 
     # If the requested output format was not EXR, render the preview image too
     if output_path.lower() != exr_path.lower():
-        img = renderer.get_image(exposure=1.5, gamma=2.2, color_map=args.theme)
-        img.save(output_path)
+        img = renderer.get_image(exposure=1.5, color_map=args.theme)
+        
+        # Embed sRGB ICC profile if available
+        srgb_profile = get_srgb_profile()
+        kwargs = {}
+        if srgb_profile:
+            kwargs["icc_profile"] = srgb_profile
+            
+        img.save(output_path, **kwargs)
         print(f"Saved preview image to {os.path.abspath(output_path)}")
 
     # 8. Save Profile Data

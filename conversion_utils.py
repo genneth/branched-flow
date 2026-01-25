@@ -2,9 +2,93 @@ import numpy as np
 import OpenEXR
 import Imath
 import colour
-from rendering import get_theme_xyz
+import os
 
-def load_and_scale(file_path, target_nits=203.0, percentile=90.0, theme: str = "grayscale", gamma: float = 1.0, rotate: int = 0):
+# Pre-defined aesthetic themes.
+# Each theme is a list of tuples: (normalized_position, (L, a, b))
+# Positions must be sorted 0.0 -> 1.0. 
+# Colors are in Oklab space: L [0, 1], a/b usually [-0.4, 0.4].
+THEMES = {
+    "fire": [
+        (0.0, (0.00000, 0.00000, 0.00000)),
+        (0.33, (0.62793, 0.22489, 0.12580)),
+        (0.66, (0.73113, 0.11259, 0.14814)),
+        (1.0, (1.00000, 0.00000, -0.00011)),
+    ],
+    "ocean": [
+        (0.0, (0.11106, -0.01223, -0.02379)),
+        (0.3, (0.29255, -0.02062, -0.11810)),
+        (0.6, (0.60312, -0.07483, -0.10001)),
+        (1.0, (0.94719, -0.02081, -0.02425)),
+    ],
+    "viridis": [
+        (0.0, (0.28536, 0.10164, -0.09106)),
+        (0.25, (0.44643, -0.00570, -0.09883)),
+        (0.5, (0.59309, -0.09192, -0.01973)),
+        (0.75, (0.74689, -0.14084, 0.09934)),
+        (1.0, (0.91807, -0.03883, 0.18182)),
+    ],
+    "viridis_prime": [
+        (0.0, (0.1, 0.10164, -0.09106)),
+        (0.25, (0.3, -0.00570, -0.09883)),
+        (0.5, (0.5, -0.09192, -0.01973)),
+        (0.75, (0.70, -0.14084, 0.09934)),
+        (1.0, (0.91807, -0.03883, 0.18182)),
+    ],
+    "sunset": [
+        (0.0, (0.16370, 0.05522, -0.06026)),
+        (0.3, (0.39188, 0.16066, -0.01913)),
+        (0.6, (0.69794, 0.15550, 0.12134)),
+        (0.85, (0.89308, -0.00941, 0.15733)),
+        (1.0, (0.99334, -0.00970, 0.03164)),
+    ],
+    "grayscale": [
+        (0.0, (0.00000, 0.00000, 0.00000)),
+        (1.0, (1.00000, 0.00000, -0.00011)),
+    ],
+}
+
+def get_srgb_profile() -> bytes:
+    """
+    Returns the bytes of a standard sRGB ICC profile using Pillow's ImageCms.
+    This is cross-platform and does not depend on system files.
+    """
+    try:
+        from PIL import ImageCms
+        profile = ImageCms.createProfile("sRGB")
+        # Wrap the core profile in ImageCmsProfile to access tobytes()
+        return ImageCms.ImageCmsProfile(profile).tobytes()
+    except Exception as e:
+        print(f"Warning: Could not generate sRGB profile: {e}")
+        return None
+
+def get_theme_xyz(data: np.ndarray, theme_name: str) -> np.ndarray:
+    """
+    Apply a color theme to the normalized data [0, 1] using Oklab interpolation.
+    Returns an (H, W, 3) float array in CIE XYZ space.
+    """
+    stops = THEMES.get(theme_name, THEMES["fire"])
+
+    # Separate positions and colors
+    xp = np.array([stop[0] for stop in stops])
+    oklab_stops = np.array([stop[1] for stop in stops])
+
+    # Interpolate each channel in Oklab space
+    flat_data = data.ravel()
+    l_chan = np.interp(flat_data, xp, oklab_stops[:, 0])
+    a_chan = np.interp(flat_data, xp, oklab_stops[:, 1])
+    b_chan = np.interp(flat_data, xp, oklab_stops[:, 2])
+
+    # Stack to create Oklab image (N, 3)
+    oklab_flat = np.stack([l_chan, a_chan, b_chan], axis=-1)
+
+    # Convert Oklab -> XYZ
+    xyz_flat = colour.Oklab_to_XYZ(oklab_flat)
+    
+    return xyz_flat.reshape(data.shape + (3,))
+
+def read_exr(file_path: str) -> np.ndarray:
+    """Reads a single-channel EXR file and returns a float32 numpy array."""
     if not OpenEXR.isOpenExrFile(file_path):
         raise ValueError(f"File {file_path} is not an EXR file.")
 
@@ -26,8 +110,32 @@ def load_and_scale(file_path, target_nits=203.0, percentile=90.0, theme: str = "
     float_type = Imath.PixelType(Imath.PixelType.FLOAT)
     str_data = exr_file.channel(channel_name, float_type)
     
-    # Raw linear intensity data
-    data = np.frombuffer(str_data, dtype=np.float32).copy().reshape((height, width))
+    return np.frombuffer(str_data, dtype=np.float32).copy().reshape((height, width))
+
+def robust_normalize(data: np.ndarray, percentile: float = 99.9) -> tuple[np.ndarray, float]:
+    """
+    Normalizes data based on a high percentile to handle infinite singularities.
+    Returns (normalized_data, peak_value).
+    """
+    valid_pixels = data[data > 0]
+    if valid_pixels.size == 0:
+        peak_val = 1.0
+    else:
+        peak_val = np.percentile(valid_pixels, percentile)
+    
+    # Avoid division by zero
+    if peak_val <= 0:
+        peak_val = 1.0
+        
+    return data / peak_val, peak_val
+
+def load_and_scale(file_path, target_nits=203.0, percentile=90.0, theme: str = "grayscale", rotate: int = 0, target_cs: object = None):
+    """
+    Loads an EXR, robustly normalizes it, applies an aesthetic theme, and scales to target brightness.
+    Returns Linear data in the requested color space (defaults to CIE XYZ).
+    """
+    # 1. Load
+    data = read_exr(file_path)
     
     # Apply rotation if requested (k=1 is 90 deg counter-clockwise)
     if rotate > 0:
@@ -35,58 +143,46 @@ def load_and_scale(file_path, target_nits=203.0, percentile=90.0, theme: str = "
         print(f"Rotating image by {rotate} degrees (k={k})...")
         data = np.rot90(data, k=k)
     
-    # Analyze percentile
-    valid_pixels = data[data > 0]
-    if valid_pixels.size == 0:
-        peak_val = 1.0
-    else:
-        peak_val = np.percentile(valid_pixels, percentile)
-    
+    # 2. Normalize
+    norm_data, peak_val = robust_normalize(data, percentile)
     print(f"{percentile}th percentile intensity: {peak_val:.4f}")
     
-    # Unified Theme Logic (treats "grayscale" as just another theme)
+    # Unified Theme Logic
     if not theme:
         theme = "grayscale"
 
-    print(f"Applying theme: {theme} (Gamma: {gamma})")
+    print(f"Applying theme: {theme}")
     
-    # Normalize to 0..1 based on peak_val
-    norm_data = data / peak_val
-    
-    # 1. Determine Color (Chrominance + Base Luminance)
-    # We clip the index to 0..1 because the theme is only defined in that range.
+    # 3. Theme Lookup (Linear mapping from density to theme position)
     lookup_index = np.clip(norm_data, 0, 1)
+    base_xyz = get_theme_xyz(lookup_index, theme)
     
-    # Apply Gamma for perceptual distribution across the colormap
-    if gamma != 1.0:
-        perceptual_index = np.power(lookup_index, 1.0 / gamma)
-    else:
-        perceptual_index = lookup_index
-    
-    # Get Linear BT.2020 RGB [0..1] (roughly) for the base range
-    # We use shared logic from rendering.py to get XYZ, then convert to BT.2020 here.
-    base_xyz = get_theme_xyz(perceptual_index, theme)
-    base_rgb = colour.XYZ_to_RGB(base_xyz, colour.RGB_COLOURSPACES['ITU-R BT.2020'])
-    
-    # 2. Handle HDR Highlights (Luminance Scaling)
+    # 4. Handle HDR Highlights (Luminance Scaling)
     # If the pixel was brighter than peak_val (norm_data > 1.0), 
-    # we scale the max theme color linearly. 
-    # This preserves the chromaticity of the "hot" core but makes it brighter.
+    # we scale the XYZ linearly. This preserves chromaticity while increasing luminance (Y).
     overshoot = np.maximum(norm_data, 1.0)
     
     # Broadcast multiply: (H, W, 1) * (H, W, 3)
-    rgb_data = base_rgb * overshoot[..., np.newaxis]
+    xyz_data = base_xyz * overshoot[..., np.newaxis]
     
-    # Now scale this to Target Nits.
-    # If the theme's "white" is 1.0, that corresponds to SDR white (100 nits).
+    # Scale to Target Nits
+    # If the theme's "white" is Y=1.0, that corresponds to SDR white (100 nits).
     # We want peak to be target_nits.
     scale_factor = target_nits / 100.0
+    xyz_data *= scale_factor
     
-    rgb_data *= scale_factor
+    # 5. Convert to Target Color Space (Linear)
+    if target_cs is not None and target_cs != "XYZ":
+        print(f"Converting XYZ -> {target_cs.name} (Linear)")
+        # Perform matrix transformation only to keep data Linear.
+        M = target_cs.matrix_XYZ_to_RGB
+        out_data = np.dot(xyz_data, M.T)
+    else:
+        out_data = xyz_data
     
-    print(f"Final Peak Brightness: {rgb_data.max():.2f} nits")
+    print(f"Final Peak Brightness (Max Channel): {out_data.max():.2f}")
     
-    return rgb_data
+    return out_data
 
 def save_temp_exr(data, file_path):
     # data is (Height, Width, 3) RGB
@@ -100,7 +196,6 @@ def save_temp_exr(data, file_path):
     }
     
     # We must convert back to bytes
-    # Ensure data is float32
     r_data = data[:, :, 0].astype(np.float32).tobytes()
     g_data = data[:, :, 1].astype(np.float32).tobytes()
     b_data = data[:, :, 2].astype(np.float32).tobytes()
