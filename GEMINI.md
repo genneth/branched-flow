@@ -16,24 +16,25 @@ Simulation parameters like `initial_speed` map directly to this system. The tota
 
 ## Architecture & Design Decisions
 
-The application is structured into modular components to separate the physics generation, GPU-accelerated simulation dynamics, and artistic rendering.
+The application is structured to separate the physics generation and GPU-accelerated simulation from the artistic rendering pipeline.
 
-### 1. Potential Generation (`potential.py`)
+### 1. Potential Generation (`main.py`)
 *   **Method:** Gaussian Random Field (GRF) via Spectral Synthesis.
-*   **Why:** Generating the field in the frequency domain (Fourier Transform) allows precise, direct control over the **Correlation Length**. This parameter is the "secret sauce" of branched flow. FFT is also significantly faster ($O(N \log N)$) than spatial convolution methods for large grids ($2560 \times 1440$).
+*   **Why:** Generating the field in the frequency domain (Fourier Transform) allows precise, direct control over the **Correlation Length**. This parameter is the "secret sauce" of branched flow. FFT is also significantly faster ($O(N \log N)$) than spatial convolution methods for large grids ($2560 \times 1440$). The logic is encapsulated in `generate_potential`.
 
-### 2. GPU Simulation (`simulation.py`)
+### 2. GPU Simulation (`main.py`)
 *   **Model:** Classical Hamiltonian Dynamics ($\dot{\vec{x}} = \vec{v}, \dot{\vec{v}} = -\nabla V$) with optional artistic forces.
 *   **Technology:** **Numba CUDA**. The simulation runs entirely on the GPU, allowing millions of particles to be updated in parallel.
-*   **Integrator:** Semi-implicit Euler (Velocity Verlet variant) implemented as a fused CUDA kernel.
+*   **Integrator:** Semi-implicit Euler (Velocity Verlet variant) implemented as a fused CUDA kernel (`simulation_kernel`).
 *   **Optimization:**
-    *   **Bilinear Interpolation:** Forces are interpolated from pre-calculated gradient grids directly in the CUDA kernel using a custom device function.
+    *   **Bilinear Interpolation:** Forces are interpolated from pre-calculated gradient grids directly in the CUDA kernel.
     *   **Fused Execution:** Multiple simulation steps and density accumulation are performed in a single kernel launch to minimize CPU-GPU synchronization overhead.
     *   **TDR Management:** The simulation is executed in "chunks" (e.g., 50 steps) to prevent Windows Timeout Detection and Recovery (TDR) from resetting the GPU driver during long-running tasks.
 
-### 3. Rendering (`rendering.py`)
+### 3. Unified Rendering Pipeline (`conversion_utils.py`)
 *   **Technique:** High-dynamic-range (HDR) accumulation buffer.
 *   **GPU Accumulation:** Particles deposit density into the pixel grid at each step using `cuda.atomic.add`. This avoids race conditions while maintaining high performance.
+*   **Artistic Control:** The pure logic for color mapping and scaling is centralized in `apply_scaling_and_theme`. This ensures consistent visual results between the initial simulation preview and the post-processing scripts.
 *   **Pipeline:** 
     1.  **Accumulate:** The amount deposited is proportional to $\Delta t$, ensuring total brightness is invariant to step size.
     2.  **Robust Normalization:** The image is normalized based on a high percentile (98%) of visible pixels to handle extreme dynamic range.
@@ -91,7 +92,7 @@ Standard sRGB image for general compatibility.
 *   **Script:** `convert_sdr.py`
 *   **Process:**
     1.  Loads EXR (Linear).
-    2.  Tone-maps to Linear sRGB.
+    2.  Tone-maps to Linear sRGB using `apply_scaling_and_theme`.
     3.  Applies sRGB Transfer Function (CCTF) for display.
 *   **Command:**
 ```sh

@@ -1,5 +1,22 @@
 import os
+import time
+import argparse
+import csv
+import math
+from dataclasses import dataclass, field
+from typing import Tuple, List
+
 from dotenv import load_dotenv
+import numpy as np
+from numba import cuda
+from scipy import fft
+from tqdm import tqdm
+import colour
+import OpenEXR
+import Imath
+from PIL import Image
+
+from conversion_utils import get_srgb_profile, apply_scaling_and_theme
 
 # Load .env file (if present) to set CUDA_HOME on Windows before Numba initializes
 load_dotenv()
@@ -7,18 +24,125 @@ load_dotenv()
 # Note: On Windows, Numba needs CUDA_HOME to be set.
 # We rely on 'python-dotenv' loading this from the .env file or the system environment.
 
-import numpy as np
-from numba import cuda
-from potential import generate_potential
-from simulation import simulation_kernel
-from rendering import Renderer
-from conversion_utils import get_srgb_profile
-import time
-import argparse
-from dataclasses import dataclass, field
-from typing import Tuple, List
-from tqdm import tqdm
-import csv
+
+@cuda.jit
+def simulation_kernel(
+    positions,
+    velocities,
+    force_y_grid,
+    force_x_grid,
+    accumulation,
+    dt: float,
+    friction: float,
+    bias_y: float,
+    bias_x: float,
+    n_steps: int,
+    width: int,
+    height: int,
+) -> None:
+    """
+    Fused kernel for Physics Update + Accumulation.
+    """
+    i = cuda.grid(1)
+
+    if i < positions.shape[0]:
+        # Local registers for state
+        y = positions[i, 0]
+        x = positions[i, 1]
+        vy = velocities[i, 0]
+        vx = velocities[i, 1]
+
+        for _ in range(n_steps):
+            # 1. Calculate Forces via Bilinear Interpolation
+            fy = 0.0
+            fx = 0.0
+
+            if x >= 0 and x <= width - 1 and y >= 0 and y <= height - 1:
+                x0 = int(math.floor(x))
+                y0 = int(math.floor(y))
+                x1 = x0 + 1
+                y1 = y0 + 1
+
+                if x1 >= width:
+                    x1 = width - 1
+                if y1 >= height:
+                    y1 = height - 1
+
+                wx = x - x0
+                wy = y - y0
+
+                # Interpolate Y Force
+                v00_y = force_y_grid[y0, x0]
+                v01_y = force_y_grid[y0, x1]
+                v10_y = force_y_grid[y1, x0]
+                v11_y = force_y_grid[y1, x1]
+                top_y = v00_y * (1 - wx) + v01_y * wx
+                bottom_y = v10_y * (1 - wx) + v11_y * wx
+                fy = top_y * (1 - wy) + bottom_y * wy
+
+                # Interpolate X Force
+                v00_x = force_x_grid[y0, x0]
+                v01_x = force_x_grid[y0, x1]
+                v10_x = force_x_grid[y1, x0]
+                v11_x = force_x_grid[y1, x1]
+                top_x = v00_x * (1 - wx) + v01_x * wx
+                bottom_x = v10_x * (1 - wx) + v11_x * wx
+                fx = top_x * (1 - wy) + bottom_x * wy
+
+            # Apply Bias
+            fy += bias_y
+            fx += bias_x
+
+            # 2. Update Velocity (Semi-Implicit Euler)
+            vy += fy * dt
+            vx += fx * dt
+
+            # Apply Friction
+            if friction > 0:
+                decay = 1.0 - friction * dt
+                if decay < 0:
+                    decay = 0
+                vy *= decay
+                vx *= decay
+
+            # 3. Update Position
+            y += vy * dt
+            x += vx * dt
+
+            # 4. Accumulate
+            if x >= 0 and x < width and y >= 0 and y < height:
+                ix = int(x)
+                iy = int(y)
+                cuda.atomic.add(accumulation, (iy, ix), dt)
+
+        # Write back state to global memory
+        positions[i, 0] = y
+        positions[i, 1] = x
+        velocities[i, 0] = vy
+        velocities[i, 1] = vx
+
+
+def generate_potential(
+    width: int, height: int, correlation_length: float, seed: int
+) -> np.ndarray:
+    """
+    Generates a Gaussian Random Field (GRF) to serve as the potential V(x,y).
+    """
+    rng = np.random.default_rng(seed)
+    noise = rng.standard_normal((height, width))
+    noise_fft = fft.fft2(noise)
+
+    y_freq = np.fft.fftfreq(height)[:, None]
+    x_freq = np.fft.fftfreq(width)[None, :]
+
+    k_sq = (x_freq * width) ** 2 + (y_freq * height) ** 2
+    smoothing_kernel = np.exp(
+        -k_sq * (correlation_length**2) / (2 * (max(width, height) ** 2))
+    )
+
+    shaped_noise_fft = noise_fft * smoothing_kernel
+    potential = np.real(fft.ifft2(shaped_noise_fft))
+    return (potential - np.mean(potential)) / np.std(potential)
 
 
 @dataclass
@@ -199,7 +323,6 @@ def main() -> None:
 
     # 1. Generate Potential (CPU)
     print("Generating potential...")
-    # Note: potential.py now uses np.random.default_rng(seed) internally.
     pot_cpu = generate_potential(
         config.width, config.height, config.corr_len_px, seed=config.potential_seed
     )
@@ -338,33 +461,51 @@ def main() -> None:
 
     # 7. Render
     print("Rendering...")
-    renderer = Renderer(config.width, config.height)
-    renderer.accumulation_buffer = accumulation_host
-
     output_path = args.output
     base, _ = os.path.splitext(output_path)
     exr_path = base + ".exr"
-    
-    # Always save raw data
-    renderer.save_exr(exr_path)
+
+    # Always save raw data (Inlined save_buffer_to_exr)
+    data_exr = accumulation_host.astype(np.float32)
+    header = OpenEXR.Header(config.width, config.height)
+    header["channels"] = {"Y": Imath.Channel(Imath.PixelType(Imath.PixelType.FLOAT))}
+    exr = OpenEXR.OutputFile(exr_path, header)
+    exr.writePixels({"Y": data_exr.tobytes()})
+    exr.close()
     print(f"Saved raw simulation to {os.path.abspath(exr_path)}")
 
     # If the requested output format was not EXR, render the preview image too
     if output_path.lower() != exr_path.lower():
-        img = renderer.get_image(exposure=1.5, color_map=args.theme, percentile=args.percentile)
-        
+        # Use the unified scaling/theme pipeline (Pure Logic)
+        # target_nits=150.0 corresponds to 1.5 exposure (where 100 nits is SDR 1.0)
+        processed_data = apply_scaling_and_theme(
+            accumulation_host,
+            target_nits=150.0,
+            theme=args.theme,
+            percentile=args.percentile,
+            target_cs=colour.RGB_COLOURSPACES["sRGB"],
+        )
+
+        # Apply sRGB Encoding (CCTF) for display
+        srgb_linear = np.clip(processed_data, 0, 1)
+        srgb_encoded = colour.cctf_encoding(srgb_linear)
+        img_uint8 = (srgb_encoded * 255).astype(np.uint8)
+        img = Image.fromarray(img_uint8, mode="RGB")
+
         # Embed sRGB ICC profile if available
         srgb_profile = get_srgb_profile()
         kwargs = {}
         if srgb_profile:
             kwargs["icc_profile"] = srgb_profile
-            
+
         img.save(output_path, **kwargs)
         print(f"Saved preview image to {os.path.abspath(output_path)}")
 
     # 8. Save Profile Data
     if config.profile and profile_data:
-        log_path = f"profile_log_{os.path.splitext(os.path.basename(output_path))[0]}.csv"
+        log_path = (
+            f"profile_log_{os.path.splitext(os.path.basename(output_path))[0]}.csv"
+        )
         keys = profile_data[0].keys()
         with open(log_path, "w", newline="") as f:
             dict_writer = csv.DictWriter(f, fieldnames=keys)

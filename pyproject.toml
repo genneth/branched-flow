@@ -20,6 +20,3 @@ dependencies = [
 dev = [
     "ruff>=0.14.13",
 ]
-
-[tool.ruff.lint.per-file-ignores]
-"main.py" = ["E402"]
