@@ -6,43 +6,77 @@ from PIL import Image
 from typing import Optional, Dict, List, Tuple
 
 
-class Renderer:
-    # Pre-defined aesthetic themes.
-    # Each theme is a list of tuples: (normalized_position, (r, g, b))
-    # Positions must be sorted 0.0 -> 1.0. Colors are 0.0 -> 1.0.
-    THEMES: Dict[str, List[Tuple[float, Tuple[float, float, float]]]] = {
-        "fire": [
-            (0.0, (0.00000, 0.00000, 0.00000)),
-            (0.33, (0.62793, 0.22489, 0.12580)),
-            (0.66, (0.73113, 0.11259, 0.14814)),
-            (1.0, (1.00000, 0.00000, -0.00011)),
-        ],
-        "ocean": [
-            (0.0, (0.11106, -0.01223, -0.02379)),
-            (0.3, (0.29255, -0.02062, -0.11810)),
-            (0.6, (0.60312, -0.07483, -0.10001)),
-            (1.0, (0.94719, -0.02081, -0.02425)),
-        ],
-        "viridis": [
-            (0.0, (0.28536, 0.10164, -0.09106)),
-            (0.25, (0.44643, -0.00570, -0.09883)),
-            (0.5, (0.59309, -0.09192, -0.01973)),
-            (0.75, (0.74689, -0.14084, 0.09934)),
-            (1.0, (0.91807, -0.03883, 0.18182)),
-        ],
-        "sunset": [
-            (0.0, (0.16370, 0.05522, -0.06026)),
-            (0.3, (0.39188, 0.16066, -0.01913)),
-            (0.6, (0.69794, 0.15550, 0.12134)),
-            (0.85, (0.89308, -0.00941, 0.15733)),
-            (1.0, (0.99334, -0.00970, 0.03164)),
-        ],
-        "grayscale": [
-            (0.0, (0.00000, 0.00000, 0.00000)),
-            (1.0, (1.00000, 0.00000, -0.00011)),
-        ],
-    }
 
+# Pre-defined aesthetic themes.
+# Each theme is a list of tuples: (normalized_position, (L, a, b))
+# Positions must be sorted 0.0 -> 1.0. 
+# Colors are in Oklab space: L [0, 1], a/b usually [-0.4, 0.4].
+THEMES: Dict[str, List[Tuple[float, Tuple[float, float, float]]]] = {
+    "fire": [
+        (0.0, (0.00000, 0.00000, 0.00000)),
+        (0.33, (0.62793, 0.22489, 0.12580)),
+        (0.66, (0.73113, 0.11259, 0.14814)),
+        (1.0, (1.00000, 0.00000, -0.00011)),
+    ],
+    "ocean": [
+        (0.0, (0.11106, -0.01223, -0.02379)),
+        (0.3, (0.29255, -0.02062, -0.11810)),
+        (0.6, (0.60312, -0.07483, -0.10001)),
+        (1.0, (0.94719, -0.02081, -0.02425)),
+    ],
+    "viridis": [
+        (0.0, (0.28536, 0.10164, -0.09106)),
+        (0.25, (0.44643, -0.00570, -0.09883)),
+        (0.5, (0.59309, -0.09192, -0.01973)),
+        (0.75, (0.74689, -0.14084, 0.09934)),
+        (1.0, (0.91807, -0.03883, 0.18182)),
+    ],
+    "viridis_prime": [
+        (0.0, (0.1, 0.10164, -0.09106)),
+        (0.25, (0.3, -0.00570, -0.09883)),
+        (0.5, (0.5, -0.09192, -0.01973)),
+        (0.75, (0.70, -0.14084, 0.09934)),
+        (1.0, (0.91807, -0.03883, 0.18182)),
+    ],
+    "sunset": [
+        (0.0, (0.16370, 0.05522, -0.06026)),
+        (0.3, (0.39188, 0.16066, -0.01913)),
+        (0.6, (0.69794, 0.15550, 0.12134)),
+        (0.85, (0.89308, -0.00941, 0.15733)),
+        (1.0, (0.99334, -0.00970, 0.03164)),
+    ],
+    "grayscale": [
+        (0.0, (0.00000, 0.00000, 0.00000)),
+        (1.0, (1.00000, 0.00000, -0.00011)),
+    ],
+}
+
+def get_theme_xyz(data: np.ndarray, theme_name: str) -> np.ndarray:
+    """
+    Apply a color theme to the normalized data [0, 1] using Oklab interpolation.
+    Returns an (H, W, 3) float array in CIE XYZ space.
+    """
+    stops = THEMES.get(theme_name, THEMES["fire"])
+
+    # Separate positions and colors
+    xp = np.array([stop[0] for stop in stops])
+    oklab_stops = np.array([stop[1] for stop in stops])
+
+    # Interpolate each channel in Oklab space
+    flat_data = data.ravel()
+    l_chan = np.interp(flat_data, xp, oklab_stops[:, 0])
+    a_chan = np.interp(flat_data, xp, oklab_stops[:, 1])
+    b_chan = np.interp(flat_data, xp, oklab_stops[:, 2])
+
+    # Stack to create Oklab image (N, 3)
+    oklab_flat = np.stack([l_chan, a_chan, b_chan], axis=-1)
+
+    # Convert Oklab -> XYZ
+    xyz_flat = colour.Oklab_to_XYZ(oklab_flat)
+    
+    return xyz_flat.reshape(data.shape + (3,))
+
+class Renderer:
     def __init__(self, width: int, height: int) -> None:
         self.width = width
         self.height = height
@@ -92,28 +126,13 @@ class Renderer:
         Apply a color theme to the normalized data [0, 1] using Oklab interpolation.
         Returns an (H, W, 3) float array in RGB.
         """
-        stops = self.THEMES.get(theme_name, self.THEMES["fire"])
+        # Get XYZ data
+        xyz = get_theme_xyz(data, theme_name)
 
-        # Separate positions and colors
-        xp = np.array([stop[0] for stop in stops])
-        oklab_stops = np.array([stop[1] for stop in stops])
+        # Convert back to sRGB (encoded)
+        rgb = colour.XYZ_to_sRGB(xyz)
 
-        # Interpolate each channel in Oklab space
-        flat_data = data.ravel()
-        l_chan = np.interp(flat_data, xp, oklab_stops[:, 0])
-        a_chan = np.interp(flat_data, xp, oklab_stops[:, 1])
-        b_chan = np.interp(flat_data, xp, oklab_stops[:, 2])
-
-        # Stack to create Oklab image (N, 3)
-        oklab_flat = np.stack([l_chan, a_chan, b_chan], axis=-1)
-
-        # Convert back to sRGB
-        # Oklab -> XYZ -> sRGB (encoded)
-        xyz_flat = colour.Oklab_to_XYZ(oklab_flat)
-        rgb_flat = colour.XYZ_to_sRGB(xyz_flat)
-
-        # Reshape back to image dimensions
-        return rgb_flat.reshape(data.shape + (3,))
+        return rgb
 
     def get_image(
         self,

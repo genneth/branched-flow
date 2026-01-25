@@ -88,3 +88,40 @@ We use `ruff` for fast linter and formatting.
         *   `--mean_angle`: Emission direction (default -0.3).
         *   `--seed`: Random seed for reproducibility (default 12345676578).
 *   **Dependencies:** Managed via `uv` and `pyproject.toml`. Requires a CUDA-capable GPU and the CUDA Toolkit (recommended v12.6).
+
+## Beta HDR Workflow
+
+A high-dynamic-range (HDR) workflow is available for creating wallpapers that take full advantage of modern OLED displays (like Pixel 9a).
+
+### Script: `convert_hdr.py`
+Converts raw 32-bit float EXR simulations into:
+1.  **HDR AVIF:** 10-bit PQ / Rec.2020 with unclipped highlights.
+2.  **SDR PNG:** Standard sRGB for compatibility.
+
+### Dependencies
+*   **FFmpeg:** Must be installed and in your system PATH.
+    *   **Required Libraries:** `libsvtav1` (for AVIF encoding) and `zscale` (for color space conversion).
+
+### Usage
+**Generate Simulation (EXR):**
+```sh
+uv run python main.py --width 1080 --height 2424 --output wallpaper.exr
+```
+
+**Convert to HDR (AVIF):**
+```sh
+uv run python convert_hdr.py wallpaper.exr --theme sunset --nits 203 --percentile 90 --rotate 90
+```
+*   `--nits`: Target brightness for the specified percentile (Diffuse White).
+*   `--percentile`: Intensity level to anchor to the target nits (default 90.0). Highlights above this will be brighter.
+*   `--rotate`: Rotate image (e.g., 90 for landscape -> portrait).
+
+**Convert to SDR (PNG):**
+```sh
+uv run python convert_hdr.py wallpaper.exr --sdr --theme sunset --rotate 90
+```
+
+### Key Features
+*   **Unclipped Highlights:** Preserves the extreme brightness of caustics for HDR displays.
+*   **Oklab Themes:** Smooth, perceptually uniform color gradients.
+*   **Unified Pipeline:** Handles both HDR and SDR from the same high-bit-depth source.

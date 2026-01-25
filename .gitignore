@@ -5,6 +5,7 @@ build/
 dist/
 wheels/
 *.egg-info
+.ruff_cache/
 
 # Virtual environments
 .venv
@@ -16,6 +17,8 @@ wheels/
 *.png
 *.csv
 *.log
+*.exr
+*.avif
 
 # Editor directories
 .idea/
