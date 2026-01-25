@@ -112,7 +112,7 @@ def read_exr(file_path: str) -> np.ndarray:
     
     return np.frombuffer(str_data, dtype=np.float32).copy().reshape((height, width))
 
-def robust_normalize(data: np.ndarray, percentile: float = 99.9) -> tuple[np.ndarray, float]:
+def robust_normalize(data: np.ndarray, percentile: float = 98.0) -> tuple[np.ndarray, float]:
     """
     Normalizes data based on a high percentile to handle infinite singularities.
     Returns (normalized_data, peak_value).
@@ -129,7 +129,7 @@ def robust_normalize(data: np.ndarray, percentile: float = 99.9) -> tuple[np.nda
         
     return data / peak_val, peak_val
 
-def load_and_scale(file_path, target_nits=203.0, percentile=90.0, theme: str = "grayscale", rotate: int = 0, target_cs: object = None):
+def load_and_scale(file_path, target_nits=203.0, percentile=98.0, theme: str = "grayscale", rotate: int = 0, target_cs: object = None):
     """
     Loads an EXR, robustly normalizes it, applies an aesthetic theme, and scales to target brightness.
     Returns Linear data in the requested color space (defaults to CIE XYZ).

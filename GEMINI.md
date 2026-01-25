@@ -36,12 +36,12 @@ The application is structured into modular components to separate the physics ge
 *   **GPU Accumulation:** Particles deposit density into the pixel grid at each step using `cuda.atomic.add`. This avoids race conditions while maintaining high performance.
 *   **Pipeline:** 
     1.  **Accumulate:** The amount deposited is proportional to $\Delta t$, ensuring total brightness is invariant to step size.
-    2.  **Robust Normalization:** The image is normalized based on a high percentile (99.9%) of visible pixels to handle extreme dynamic range.
-    3.  **Gamma Correction:** Maps the linear physical intensity to perceptual screen space.
+    2.  **Robust Normalization:** The image is normalized based on a high percentile (98%) of visible pixels to handle extreme dynamic range.
+    3.  **Transfer Function (CCTF):** Maps the linear physical intensity to perceptual screen space using standard transfer functions (sRGB for SDR, PQ/ST.2084 for HDR).
 
 ### GPU Environment & Windows Constraints
 *   **CUDA Toolkit:** The simulation requires the NVIDIA GPU Computing Toolkit.
-*   **CUDA_HOME:** On Windows, Numba often fails to find the NVVM compiler unless `CUDA_HOME` is explicitly set. 
+*   **CUDA_HOME:** On Windows, Numba often fails to find the NVVM compiler unless `CUDA_HOME` is explicitly set.
 *   **Local Config:** Use a `.env` file to set this locally:
     `CUDA_HOME="C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.6"`
     The project uses `python-dotenv` to load this automatically.
@@ -61,7 +61,7 @@ We employ a "Raw-First" workflow designed to separate the expensive physical sim
 
 ### Tooling Strategy & Rationale
 
-*   **OpenEXR:** The industry standard for High Dynamic Range imaging. It stores the linear physical intensity of the simulation without clipping or gamma compression.
+*   **OpenEXR:** The industry standard for High Dynamic Range imaging. It stores the linear physical intensity of the simulation without any transfer function (gamma) applied.
 *   **Imagecodecs (UltraHDR):** We use the `imagecodecs` library to encode **UltraHDR (JPEG-R)** directly from Python. This embeds a gain map into a standard JPEG, allowing a single file to look correct on both SDR and HDR displays.
 *   **FFmpeg (libsvtav1):** Used for creating the **AVIF** master. We feed linear floating-point data to FFmpeg, use `zscale` for precise colorspace transformation (Linear RGB -> BT.2020 PQ), and `libsvtav1` for high-efficiency, 10-bit AV1 encoding.
 *   **Colour-Science:** Used for precise, perceptually uniform color mapping (Oklab/Okhsl) before encoding.
@@ -90,9 +90,9 @@ uv run python convert_hdr.py branched_flow.exr
 Standard sRGB image for general compatibility.
 *   **Script:** `convert_sdr.py`
 *   **Process:**
-    1.  Loads EXR.
+    1.  Loads EXR (Linear).
     2.  Tone-maps to Linear sRGB.
-    3.  Applies Gamma 2.2 for display.
+    3.  Applies sRGB Transfer Function (CCTF) for display.
 *   **Command:**
 ```sh
 uv run python convert_sdr.py branched_flow.exr

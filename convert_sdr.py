@@ -6,7 +6,7 @@ import colour
 from PIL import Image
 from conversion_utils import load_and_scale, get_srgb_profile
 
-def convert_to_sdr(input_file, output_file, theme="grayscale", rotate=0, percentile=99.9):
+def convert_to_sdr(input_file, output_file, theme="grayscale", rotate=0, percentile=98.0):
     # 1. Load and Scale in Python
     # SDR Mode: Map anchor to 100 nits (1.0).
     print(f"Processing (SDR) {input_file}...")
@@ -59,7 +59,7 @@ def main():
     parser.add_argument("--output", "-o", help="Output PNG file path")
     parser.add_argument("--theme", default="fire", help="Color theme to apply (fire, ocean, viridis, sunset, grayscale).")
     parser.add_argument("--rotate", type=int, choices=[0, 90, 180, 270], default=0, help="Rotate image counter-clockwise by degrees.")
-    parser.add_argument("--percentile", type=float, default=99.9, help="Percentile of intensity to map to the white point (default: 99.9 for SDR).")
+    parser.add_argument("--percentile", type=float, default=98.0, help="Percentile of intensity to map to the white point (default: 98.0 for SDR).")
     
     args = parser.parse_args()
     

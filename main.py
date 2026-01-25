@@ -133,6 +133,13 @@ def main() -> None:
     )
 
     parser.add_argument(
+        "--percentile",
+        type=float,
+        default=98.0,
+        help="Percentile for robust normalization (default: 98.0)",
+    )
+
+    parser.add_argument(
         "--profile", action="store_true", help="Enable performance logging"
     )
     parser.add_argument(
@@ -344,7 +351,7 @@ def main() -> None:
 
     # If the requested output format was not EXR, render the preview image too
     if output_path.lower() != exr_path.lower():
-        img = renderer.get_image(exposure=1.5, color_map=args.theme)
+        img = renderer.get_image(exposure=1.5, color_map=args.theme, percentile=args.percentile)
         
         # Embed sRGB ICC profile if available
         srgb_profile = get_srgb_profile()

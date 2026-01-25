@@ -35,6 +35,7 @@ class Renderer:
         self,
         exposure: float = 1.0,
         color_map: Optional[str] = "fire",
+        percentile: float = 98.0,
     ) -> Image.Image:
         """
         Convert accumulation buffer to an 8-bit RGB image.
@@ -42,15 +43,15 @@ class Renderer:
         Tone Mapping Strategy:
         1. Robust Normalization: Instead of dividing by the absolute max (which is likely
            the source point and effectively infinite), we divide by a high percentile
-           (e.g., 99.9%). This allows the source to saturate/clip while keeping the
+           (e.g., 98.0%). This allows the source to saturate/clip while keeping the
            branches bright and visible.
         2. Color Mapping: Applies an aesthetic color gradient linearly based on density.
         """
         data = self.accumulation_buffer.copy() * exposure
 
         # 1. Robust Normalization
-        # Use shared utility to normalize based on 99.9th percentile
-        data, _ = robust_normalize(data, percentile=99.9)
+        # Use shared utility to normalize based on percentile
+        data, _ = robust_normalize(data, percentile=percentile)
 
         # Clip to [0, 1] to handle the saturated source
         data = np.clip(data, 0, 1)
