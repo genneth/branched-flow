@@ -1,3 +1,11 @@
+"""
+Convert a raw simulation EXR to an 8-bit sRGB PNG for standard displays.
+
+This is the simplest output path: percentile-normalize, apply color theme,
+encode with the sRGB OETF (gamma ≈ 2.2), quantize to 8-bit, and embed an
+ICC profile so that color-managed viewers render it correctly.
+"""
+
 import argparse
 import sys
 import os
@@ -41,7 +49,6 @@ def main():
         base, _ = os.path.splitext(args.input)
         output_path = base + ".png"
 
-    # --- Convert to SDR ---
     print(f"Loading {args.input}...")
     try:
         data = read_exr(args.input)
@@ -49,8 +56,7 @@ def main():
             data = np.rot90(data, args.rotate // 90)
 
         print("Applying theme and scaling...")
-        # Apply scaling and theme (Pure)
-        # SDR Mode: Map anchor to 100 nits (1.0).
+        # 100 nits = SDR reference white; anything above is clipped below.
         processed_data = apply_scaling_and_theme(
             data,
             target_nits=100.0,
@@ -59,22 +65,19 @@ def main():
             target_cs=colour.RGB_COLOURSPACES["sRGB"],
         )
 
-        # Clip to [0, 1] for SDR display
+        # Clamp highlights that exceed SDR range (HDR overshoot has nowhere to go).
         srgb_linear = np.clip(processed_data, 0, 1)
 
-        # Apply sRGB Encoding (CCTF)
+        # sRGB OETF: linear → perceptual (≈ gamma 2.2). Must happen *before*
+        # quantization so that 8-bit steps are perceptually uniform.
         print("Applying sRGB Encoding...")
         img_data = colour.cctf_encoding(srgb_linear)
-
-        # Quantize to 8-bit
         img_uint8 = (img_data * 255).astype(np.uint8)
 
         print(f"Saving to {output_path}...")
-        # Embed sRGB ICC profile if available
         srgb_profile = get_srgb_profile()
         kwargs = {}
         if srgb_profile:
-            print("Embedding sRGB ICC profile...")
             kwargs["icc_profile"] = srgb_profile
 
         Image.fromarray(img_uint8).save(output_path, **kwargs)

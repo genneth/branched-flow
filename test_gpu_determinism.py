@@ -1,6 +1,16 @@
+"""
+GPU determinism regression test.
+
+Floating-point atomics on the GPU are not guaranteed to be associative across
+runs — different thread scheduling can reorder additions and produce different
+rounding. This test verifies that our specific kernel + hardware combination
+produces *bit-identical* results across runs, which is critical for
+reproducible renders (same seed → same image every time).
+"""
+
 from dotenv import load_dotenv
 
-# Load .env explicitly for test execution
+# Must precede Numba import — see main.py for rationale.
 load_dotenv()
 
 import numpy as np  # noqa: E402
@@ -10,40 +20,28 @@ from numba import cuda  # noqa: E402
 
 class TestGPUDeterminism(unittest.TestCase):
     def test_gpu_determinism(self):
-        """
-        Verifies that running the GPU simulation twice with the same parameters
-        produces identical results.
-        """
-        # Config
+        """Run the simulation twice with identical inputs; results must be bit-equal."""
         width = 256
         height = 256
         particles = 10000
         total_time = 10.0
         dt = 0.1
 
-        # Override argv to simulate CLI args is hard, so we just run the logic
-        # that main() does, or we can import the logic if we refactor main.
-        # But main() is monolithic. Let's refactor main slightly or just COPY the logic here.
-        # Copying logic is safer for a test script to be self-contained.
-
+        # Duplicates the setup logic from main() rather than calling main()
+        # directly, so the test stays isolated from CLI argument parsing.
         from main import generate_potential, simulation_kernel
 
         def run_sim():
-            # Reproduce main() logic for setup
             corr_len = 10.0
             seed = 12345
 
-            # 1. Potential
             pot = generate_potential(width, height, corr_len, seed=seed)
-            # strength calculation simplified
             pot *= 0.5
 
-            # 2. Gradients
             gy, gx = np.gradient(pot)
             fy = np.ascontiguousarray(-gy)
             fx = np.ascontiguousarray(-gx)
 
-            # 3. Particles
             np.random.seed(seed)
             init_y = height / 2 + np.random.normal(0, 2.0, particles)
             init_y = np.clip(init_y, 0, height - 1)
@@ -56,14 +54,12 @@ class TestGPUDeterminism(unittest.TestCase):
             vel[:, 1] = speed * np.cos(angles)
             vel[:, 0] = speed * np.sin(angles)
 
-            # 4. GPU
             d_pos = cuda.to_device(pos)
             d_vel = cuda.to_device(vel)
             d_fy = cuda.to_device(fy)
             d_fx = cuda.to_device(fx)
             d_accum = cuda.to_device(np.zeros((height, width), dtype=np.float64))
 
-            # 5. Loop
             steps = int(total_time / dt)
             chunk = 50
             chunks = (steps + chunk - 1) // chunk
@@ -96,7 +92,6 @@ class TestGPUDeterminism(unittest.TestCase):
         print("Running Run 2...")
         res2 = run_sim()
 
-        # Check identity
         is_identical = np.array_equal(res1, res2)
         print(f"Identity Check: {'PASS' if is_identical else 'FAIL'}")
 

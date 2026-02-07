@@ -1,9 +1,25 @@
+"""
+Shared color-pipeline utilities for all output formats (SDR, HDR, UltraHDR).
+
+Design rationale
+----------------
+Color theming is done in OkLab because it is *perceptually uniform* — linear
+interpolation between two OkLab stops produces visually even gradients without
+the muddy midtones you get by interpolating in sRGB or even CIE Lab. The
+interpolated OkLab values are converted to CIE XYZ (the hub colorspace), then
+to the target RGB gamut (sRGB for SDR/UltraHDR, BT.2020 for AVIF HDR).
+
+Brightness is expressed in nits so that SDR (100 nits) and HDR (≤1000+ nits)
+share the same code path — only the ``target_nits`` parameter changes.
+"""
+
 import numpy as np
 import OpenEXR
 import Imath
 import colour
 
-# Pre-defined aesthetic themes.
+# Theme stops are (t, (L, a, b)) tuples in OkLab. ``t`` is a normalized
+# intensity position [0, 1]; the pipeline linearly interpolates between stops.
 THEMES = {
     "fire": [
         (0.0, (0.00000, 0.00000, 0.00000)),
@@ -46,7 +62,12 @@ THEMES = {
 
 
 def get_srgb_profile() -> bytes:
-    """Returns the bytes of a standard sRGB ICC profile."""
+    """
+    Build an sRGB ICC profile blob for embedding in PNG/JPEG output.
+
+    Without an embedded profile, viewers may misinterpret the image's colorspace
+    (e.g. assume Display P3 on macOS), shifting hues and saturation.
+    """
     try:
         from PIL import ImageCms
 
@@ -65,17 +86,24 @@ def apply_scaling_and_theme(
     target_cs: colour.RGB_Colourspace,
 ) -> np.ndarray:
     """
-    Pure Function: Scales raw density data to target brightness and applies color theme.
-    Handles robust normalization, highlight overshoot, and colorspace conversion.
+    Map raw simulation density to linear RGB in the target colorspace.
+
+    Pipeline: percentile-normalize → OkLab theme interpolation → XYZ → RGB.
+
+    Returns linear-light RGB; callers are responsible for applying the
+    appropriate transfer function (sRGB OETF, PQ, etc.) for their output format.
     """
-    # 1. Robust Normalization (Inlined)
+    # Percentile-based normalization makes the output resilient to extreme
+    # outlier pixels (single-pixel caustic spikes) that would otherwise
+    # compress the entire dynamic range into near-black.
     valid_pixels = data[data > 0]
     peak_val = np.percentile(valid_pixels, percentile) if valid_pixels.size > 0 else 1.0
     if peak_val <= 0:
         peak_val = 1.0
     norm_data = data / peak_val
 
-    # 2. Apply Theme (Inlined get_theme_xyz)
+    # Interpolate the theme gradient in OkLab (perceptually uniform), then
+    # convert to XYZ as the colorspace-independent intermediate.
     lookup_index = np.clip(norm_data, 0, 1)
     stops = THEMES.get(theme or "grayscale", THEMES["fire"])
     xp = np.array([stop[0] for stop in stops])
@@ -90,19 +118,24 @@ def apply_scaling_and_theme(
     xyz_flat = colour.Oklab_to_XYZ(oklab_flat)
     base_xyz = xyz_flat.reshape(lookup_index.shape + (3,))
 
-    # 3. Linear scaling for highlights
+    # Pixels brighter than the theme's peak (norm > 1.0) are scaled linearly
+    # in XYZ rather than clamped — this preserves highlight detail in HDR
+    # while keeping the color theme intact for the SDR-range portion.
     overshoot = np.maximum(norm_data, 1.0)
     xyz_data = base_xyz * overshoot[..., np.newaxis]
 
-    # 4. Scale to target nits (100 nits = 1.0 in XYZ)
+    # Express brightness in nits: 100 nits = SDR reference white.
     xyz_data *= target_nits / 100.0
 
-    # 5. Convert XYZ -> Target RGB (Linear)
     return np.dot(xyz_data, target_cs.matrix_XYZ_to_RGB.T)
 
 
 def read_exr(file_path: str) -> np.ndarray:
-    """Side effect: Reads a single-channel EXR file into a numpy array."""
+    """
+    Load a single-channel EXR into a float32 numpy array.
+
+    Channel preference: Y (luminance from main.py's output) > R > first available.
+    """
     if not OpenEXR.isOpenExrFile(file_path):
         raise ValueError(f"File {file_path} is not an EXR file.")
 
@@ -115,5 +148,6 @@ def read_exr(file_path: str) -> np.ndarray:
         "Y" if "Y" in channels else ("R" if "R" in channels else list(channels)[0])
     )
 
+    # .copy() required — frombuffer returns a read-only view over the EXR bytes.
     str_data = exr_file.channel(channel_name, Imath.PixelType(Imath.PixelType.FLOAT))
     return np.frombuffer(str_data, dtype=np.float32).copy().reshape((height, width))

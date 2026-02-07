@@ -1,3 +1,19 @@
+"""
+Convert a raw simulation EXR to HDR display formats (AVIF + UltraHDR JPEG).
+
+Two formats are produced because HDR support is fragmented across platforms:
+
+- **AVIF** (BT.2020 / PQ transfer): widest gamut, proper HDR metadata, plays
+  well on Chrome and Android. Requires FFmpeg with libsvtav1.
+- **UltraHDR JPEG** (sRGB gamut / linear transfer): Google's gain-map format
+  for Android and recent Chrome builds. Falls back gracefully to an SDR JPEG
+  on non-HDR viewers.
+
+AVIF targets BT.2020 to take advantage of the wider gamut on HDR displays.
+UltraHDR stays in sRGB because the gain-map spec (as of 2025) works best with
+BT.709 primaries — wider gamuts cause inconsistent rendering across decoders.
+"""
+
 import argparse
 import sys
 import os
@@ -42,14 +58,12 @@ def main():
         print(f"Error: Input file {args.input} not found.")
         sys.exit(1)
 
-    # Derive base output filename from input
     base_name, _ = os.path.splitext(args.input)
     output_avif = base_name + ".avif"
     output_jpg = base_name + ".jpg"
 
     print("=== Starting Dual Format HDR Conversion ===")
 
-    # Load and Pre-process (Side Effect)
     print(f"Loading {args.input}...")
     try:
         data = read_exr(args.input)
@@ -59,10 +73,9 @@ def main():
         print(f"Error loading EXR: {e}")
         sys.exit(1)
 
-    # --- 1. Convert to AVIF ---
+    # --- AVIF (BT.2020 / PQ) ---
     print("Processing (AVIF HDR)...")
     try:
-        # Apply scaling and theme (Pure)
         scaled_data = apply_scaling_and_theme(
             data,
             args.nits,
@@ -71,7 +84,8 @@ def main():
             target_cs=colour.RGB_COLOURSPACES["ITU-R BT.2020"],
         )
 
-        # Save Temp File (Side Effect)
+        # FFmpeg reads from disk, so we write a temp EXR with the themed,
+        # BT.2020 linear-light data for it to PQ-encode.
         temp_file = "temp_hdr_input.exr"
         height, width, _ = scaled_data.shape
         header = OpenEXR.Header(width, height)
@@ -88,10 +102,14 @@ def main():
         exr.writePixels({"R": r_data, "G": g_data, "B": b_data})
         exr.close()
 
-        # Define HDR Metadata
+        # SMPTE ST 2086 mastering display metadata — BT.2020 primaries and
+        # white point (D65). Players use this to tone-map when the display
+        # can't reach the mastering peak.
         primaries = "G(0.170,0.797)B(0.131,0.046)R(0.708,0.292)WP(0.3127,0.3290)"
         luminance = f"L({args.nits},0.0001)"
         mastering_display_str = f"{primaries}{luminance}"
+        # MaxCLL = peak nits; MaxFALL = average frame brightness, estimated at
+        # half of peak since the image is mostly dark background with bright branches.
         content_light_str = f"{int(args.nits)},{int(args.nits / 2)}"
 
         svt_params = (
@@ -104,6 +122,12 @@ def main():
             "matrix-coefficients=9"
         )
 
+        # FFmpeg filter chain explanation:
+        #   1. format=gbrpf32le       — interpret input as float32 planar RGB
+        #   2. zscale tin=linear:t=smpte2084 — apply PQ (perceptual quantizer)
+        #      transfer from linear light, staying in BT.2020 primaries
+        #   3. zscale m=bt2020nc      — set YCbCr matrix for 4:2:0 chroma subsampling
+        #   4. format=yuv420p10le     — 10-bit 4:2:0, the standard HDR container format
         ffmpeg_cmd = [
             "ffmpeg",
             "-y",
@@ -120,7 +144,7 @@ def main():
             "-preset",
             "8",
             "-crf",
-            "10",
+            "10",  # near-lossless; the image is already small (still picture)
             "-svtav1-params",
             svt_params,
             "-color_primaries",
@@ -143,10 +167,10 @@ def main():
 
     print("-" * 40)
 
-    # --- 2. Convert to UltraHDR JPEG ---
+    # --- UltraHDR JPEG (sRGB / linear, gain-map) ---
     try:
         print("Processing (Ultra HDR)...")
-        # Apply scaling and theme (Pure)
+        # sRGB gamut here — see module docstring for why BT.2020 isn't used.
         hdr_data = apply_scaling_and_theme(
             data,
             target_nits=args.nits,
@@ -155,6 +179,8 @@ def main():
             target_cs=colour.RGB_COLOURSPACES["sRGB"],
         )
 
+        # ultrahdr_encode expects RGBA float16 — the alpha channel is unused
+        # but required by the API.
         height, width, _ = hdr_data.shape
         rgba_data = np.zeros((height, width, 4), dtype=np.float16)
         rgba_data[..., 0:3] = hdr_data.astype(np.float16)
