@@ -484,6 +484,11 @@ def main() -> None:
     print("Downloading result...")
     d_accumulation.copy_to_host(accumulation_host)
 
+    # Normalize by particle count so the density map converges to a
+    # well-defined limit as particles → ∞. This makes the rendering
+    # invariant under particle count and dt — both only affect noise level.
+    accumulation_host /= config.total_particles
+
     print("Rendering...")
     output_path = args.output
     base, _ = os.path.splitext(output_path)
