@@ -8,14 +8,10 @@ produces *bit-identical* results across runs, which is critical for
 reproducible renders (same seed → same image every time).
 """
 
-from dotenv import load_dotenv
+import unittest
 
-# Must precede Numba import — see main.py for rationale.
-load_dotenv()
-
-import numpy as np  # noqa: E402
-import unittest  # noqa: E402
-from numba import cuda  # noqa: E402
+import numpy as np
+from numba import cuda
 
 
 class TestGPUDeterminism(unittest.TestCase):

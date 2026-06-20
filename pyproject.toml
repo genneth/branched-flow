@@ -8,10 +8,12 @@ dependencies = [
     "colour-science>=0.4.7",
     "imagecodecs>=2026.1.14",
     "numba>=0.63.1", # GPU acceleration and JIT compilation
+    # The cu13 extra bundles the CUDA 13 runtime + NVVM as wheels, so no system
+    # CUDA toolkit (and no CUDA_HOME) is needed — Numba finds everything in-venv.
+    "numba-cuda[cu13]>=0.30.2",
     "numpy>=2.0.0", # Core numerical operations and array handling
     "openexr>=3.4.4", # High-dynamic-range image file format support
     "pillow>=12.1.0", # Image rendering and file export
-    "python-dotenv>=1.2.1", # Load environment variables (CUDA_HOME) from .env
     "scipy>=1.13.0", # FFT-based potential field generation
     "tqdm>=4.67.1", # Progress visualization for simulation chunks
 ]

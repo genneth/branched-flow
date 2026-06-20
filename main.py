@@ -6,7 +6,6 @@ import math
 from dataclasses import dataclass, field
 from typing import Tuple, List
 
-from dotenv import load_dotenv
 import numpy as np
 from numba import cuda
 from scipy import fft
@@ -17,10 +16,6 @@ import Imath
 from PIL import Image
 
 from conversion_utils import get_srgb_profile, apply_scaling_and_theme
-
-# Must happen before any Numba import triggers CUDA initialization — on Windows,
-# Numba cannot locate the CUDA toolkit without CUDA_HOME in the environment.
-load_dotenv()
 
 
 @cuda.jit
@@ -412,9 +407,9 @@ def main() -> None:
     d_accumulation = cuda.to_device(accumulation_host)
 
     total_steps = int(config.total_time / config.dt)
-    # Run in chunks of 50 steps per kernel launch. Each chunk completes in
-    # well under 2 seconds, staying safely below the Windows TDR (Timeout
-    # Detection & Recovery) limit that would otherwise kill long-running kernels.
+    # Run in chunks of 50 steps per kernel launch. Bounding each launch to a
+    # short duration keeps the tqdm progress bar responsive and avoids the GPU
+    # watchdog killing a kernel that monopolizes a display-driving device.
     chunk_size = 50
     n_chunks = (total_steps + chunk_size - 1) // chunk_size
 

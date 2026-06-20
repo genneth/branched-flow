@@ -12,14 +12,17 @@ Particles propagating through a weakly correlated random potential naturally foc
 uv run python main.py --help
 ```
 
-## Environment Setup (Windows)
+## Environment Setup
 
-If you encounter `NvvmSupportError` related to missing CUDA libraries on Windows, you may need to explicitly set the `CUDA_HOME` environment variable to your CUDA Toolkit installation path.
+The project targets Linux with an NVIDIA GPU. CUDA is provided per-project through
+`uv` wheels (`numba-cuda` plus the NVIDIA CUDA runtime/`nvcc` wheels), so there is no
+system CUDA toolkit to install and no `CUDA_HOME` to configure — Numba locates NVVM
+inside the virtual environment automatically.
 
-The application uses `python-dotenv` to automatically load a `.env` file if present. You can create one in the project root:
-
-```ini
-# .env
-# Use forward slashes or double backslashes to avoid escape sequence issues (e.g. \v)
-CUDA_HOME="C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.6"
+```bash
+uv sync                       # build the virtual environment
+uv run python main.py --help  # run the simulation
 ```
+
+Requirements: an NVIDIA driver on the host (Pascal or newer — float64 atomics are used)
+and `ffmpeg` built with `libsvtav1` if you want the AVIF output from `convert_hdr.py`.

@@ -29,7 +29,7 @@ The application is structured to separate the physics generation and GPU-acceler
 *   **Optimization:**
     *   **Bilinear Interpolation:** Forces are interpolated from pre-calculated gradient grids directly in the CUDA kernel.
     *   **Fused Execution:** Multiple simulation steps and density accumulation are performed in a single kernel launch to minimize CPU-GPU synchronization overhead.
-    *   **TDR Management:** The simulation is executed in "chunks" (e.g., 50 steps) to prevent Windows Timeout Detection and Recovery (TDR) from resetting the GPU driver during long-running tasks.
+    *   **Chunked Launches:** The simulation is executed in "chunks" (e.g., 50 steps) so each kernel launch stays short. This keeps the progress bar responsive and avoids the GPU watchdog resetting a kernel that monopolizes a display-driving device.
 
 ### 3. Unified Rendering Pipeline (`conversion_utils.py`)
 *   **Technique:** High-dynamic-range (HDR) accumulation buffer.
@@ -40,14 +40,10 @@ The application is structured to separate the physics generation and GPU-acceler
     2.  **Robust Normalization:** The image is normalized based on a high percentile (98%) of visible pixels to handle extreme dynamic range.
     3.  **Transfer Function (CCTF):** Maps the linear physical intensity to perceptual screen space using standard transfer functions (sRGB for SDR, PQ/ST.2084 for HDR).
 
-### GPU Environment & Windows Constraints
-*   **CUDA Toolkit:** The simulation requires the NVIDIA GPU Computing Toolkit.
-*   **CUDA_HOME:** On Windows, Numba often fails to find the NVVM compiler unless `CUDA_HOME` is explicitly set.
-*   **Local Config:** Use a `.env` file to set this locally:
-    `CUDA_HOME="C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.6"`
-    The project uses `python-dotenv` to load this automatically.
-    *Note: Use forward slashes to avoid escape sequence issues (like `\v`).*
-*   **CI/CD & Portability:** Avoid hardcoding this path in Python source files.
+### GPU Environment
+*   **Platform:** Linux with an NVIDIA GPU (Pascal or newer — the accumulation buffer relies on float64 atomics).
+*   **CUDA via wheels:** CUDA is provided per-project through `uv` wheels (`numba-cuda` plus the NVIDIA CUDA runtime/`nvcc` wheels). There is no system CUDA toolkit and no `CUDA_HOME` to set — Numba finds NVVM inside the virtual environment automatically after `uv sync`.
+*   **Driver:** Only the NVIDIA driver needs to be present on the host; inside a Toolbx container the GPU is reached via CDI.
 
 ## High-Performance HDR Workflow
 
@@ -122,4 +118,4 @@ We use `ruff` for fast linter and formatting.
 
 *   **Runtime:** Use `uv run python main.py` to execute.
 *   **Configuration:** Use CLI arguments for customization: `uv run python main.py --help`.
-*   **Dependencies:** Managed via `uv` and `pyproject.toml`. Requires a CUDA-capable GPU and the CUDA Toolkit (recommended v12.6).
+*   **Dependencies:** Managed via `uv` and `pyproject.toml`. Requires a CUDA-capable GPU and the CUDA Toolkit (recommended v13.2).
