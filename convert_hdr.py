@@ -25,7 +25,7 @@ import imagecodecs
 import colour
 import OpenEXR
 import Imath
-from conversion_utils import apply_scaling_and_theme, read_exr
+from conversion_utils import apply_scaling_and_theme, read_exr, THEMES
 
 
 def main():
@@ -39,7 +39,9 @@ def main():
         default=203.0,
         help="Target brightness in nits for the specified percentile (default: 203.0).",
     )
-    parser.add_argument("--theme", default="fire", help="Color theme to apply.")
+    parser.add_argument(
+        "--theme", default="fire", choices=list(THEMES), help="Color theme to apply."
+    )
     parser.add_argument(
         "--rotate",
         type=int,

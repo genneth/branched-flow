@@ -15,7 +15,7 @@ import OpenEXR
 import Imath
 from PIL import Image
 
-from conversion_utils import get_srgb_profile, apply_scaling_and_theme
+from conversion_utils import get_srgb_profile, apply_scaling_and_theme, THEMES
 
 
 @cuda.jit
@@ -279,7 +279,7 @@ def main() -> None:
         "--theme",
         type=str,
         default="fire",
-        choices=["fire", "ocean", "viridis", "sunset", "grayscale"],
+        choices=list(THEMES),
         help="Color theme for rendering",
     )
 

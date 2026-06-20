@@ -12,7 +12,7 @@ import os
 import numpy as np
 import colour
 from PIL import Image
-from conversion_utils import apply_scaling_and_theme, get_srgb_profile, read_exr
+from conversion_utils import apply_scaling_and_theme, get_srgb_profile, read_exr, THEMES
 
 
 def main():
@@ -22,7 +22,8 @@ def main():
     parser.add_argument(
         "--theme",
         default="fire",
-        help="Color theme to apply (fire, ocean, viridis, sunset, grayscale).",
+        choices=list(THEMES),
+        help="Color theme to apply.",
     )
     parser.add_argument(
         "--rotate",
