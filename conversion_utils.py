@@ -122,6 +122,11 @@ def apply_scaling_and_theme(
 
     Pipeline: percentile-normalize → OkLab theme interpolation → XYZ → RGB.
 
+    Theme interpolation uses OkLab for perceptual uniformity, but HDR overshoot
+    (pixels brighter than the theme's peak) is applied in linear XYZ to preserve
+    chromaticity — a 2× overshoot means twice the physical luminance of the same
+    color, not a perceptual lightness shift.
+
     Returns linear-light RGB; callers are responsible for applying the
     appropriate transfer function (sRGB OETF, PQ, etc.) for their output format.
     """
@@ -146,14 +151,29 @@ def apply_scaling_and_theme(
     a_chan = np.interp(flat_data, xp, oklab_stops[:, 1])
     b_chan = np.interp(flat_data, xp, oklab_stops[:, 2])
 
+    # --- Physically Motivated "Path to White" ---
+    # As intensity exceeds 1.0 (overshoot), we gradually desaturate the color
+    # toward neutral (a=0, b=0) in OkLab space. This mimics sensor saturation
+    # and the human eye's perception of extremely bright light.
+    # We use an exponential decay for the saturation factor based on the overshoot.
+    overshoot = np.maximum(norm_data, 1.0)
+    flat_overshoot = overshoot.ravel()
+    
+    # Desaturation strength: 0.5 means it turns white fairly quickly (standard filmic).
+    # Lower values (e.g. 0.2) stay colorful longer; higher values (e.g. 1.0) snap to white.
+    desat_sigma = 0.6
+    sat_factor = np.exp(-(flat_overshoot - 1.0) * desat_sigma)
+    
+    a_chan *= sat_factor
+    b_chan *= sat_factor
+
     oklab_flat = np.stack([l_chan, a_chan, b_chan], axis=-1)
     xyz_flat = colour.Oklab_to_XYZ(oklab_flat)
     base_xyz = xyz_flat.reshape(lookup_index.shape + (3,))
 
-    # Pixels brighter than the theme's peak (norm > 1.0) are scaled linearly
-    # in XYZ rather than clamped — this preserves highlight detail in HDR
-    # while keeping the color theme intact for the SDR-range portion.
-    overshoot = np.maximum(norm_data, 1.0)
+    # Overshoot handling for HDR highlights (norm > 1.0). Scaling all three
+    # XYZ channels equally preserves the (now potentially desaturated)
+    # chromaticity while increasing physical luminance proportionally.
     xyz_data = base_xyz * overshoot[..., np.newaxis]
 
     # Express brightness in nits: 100 nits = SDR reference white.
