@@ -5,13 +5,15 @@ Two formats are produced because HDR support is fragmented across platforms:
 
 - **AVIF** (BT.2020 / PQ transfer): widest gamut, proper HDR metadata, plays
   well on Chrome and Android. Requires FFmpeg with libsvtav1.
-- **UltraHDR JPEG** (sRGB gamut / linear transfer): Google's gain-map format
-  for Android and recent Chrome builds. Falls back gracefully to an SDR JPEG
-  on non-HDR viewers.
+- **UltraHDR JPEG** (Display P3 gamut / linear transfer): Google's gain-map
+  format for Android and recent Chrome builds. Falls back gracefully to an SDR
+  JPEG on non-HDR viewers.
 
 AVIF targets BT.2020 to take advantage of the wider gamut on HDR displays.
-UltraHDR stays in sRGB because the gain-map spec (as of 2025) works best with
-BT.709 primaries — wider gamuts cause inconsistent rendering across decoders.
+UltraHDR uses Display P3 because libultrahdr's internal tone mapper
+unconditionally converts the SDR base image to Display P3 — feeding P3 input
+makes that conversion an identity and avoids a subtle hue shift from the
+BT.709→P3 matrix applied across the gain map boundary.
 """
 
 import argparse
@@ -167,16 +169,21 @@ def main():
 
     print("-" * 40)
 
-    # --- UltraHDR JPEG (sRGB / linear, gain-map) ---
+    # --- UltraHDR JPEG (Display P3 / linear, gain-map) ---
     try:
         print("Processing (Ultra HDR)...")
-        # sRGB gamut here — see module docstring for why BT.2020 isn't used.
+        # libultrahdr unconditionally converts the SDR base image to Display P3
+        # internally (jpegr.cpp toneMap()). If we feed BT.709, it applies a
+        # BT.709→P3 matrix, and the gain map is computed across that gamut
+        # boundary — reconstruction in Chrome doesn't perfectly invert it,
+        # causing a subtle hue shift. Providing P3 input makes the internal
+        # gamut conversion an identity, eliminating the mismatch.
         hdr_data = apply_scaling_and_theme(
             data,
             target_nits=args.nits,
             theme=args.theme,
             percentile=args.percentile,
-            target_cs=colour.RGB_COLOURSPACES["sRGB"],
+            target_cs=colour.RGB_COLOURSPACES["Display P3"],
         )
 
         # ultrahdr_encode expects RGBA float16 — the alpha channel is unused
@@ -189,7 +196,7 @@ def main():
         print("Encoding Ultra HDR...")
         encoded_jpeg = imagecodecs.ultrahdr_encode(
             rgba_data,
-            gamut=imagecodecs.ULTRAHDR.CG.BT_709,
+            gamut=imagecodecs.ULTRAHDR.CG.DISPLAY_P3,
             transfer=imagecodecs.ULTRAHDR.CT.LINEAR,
         )
 
