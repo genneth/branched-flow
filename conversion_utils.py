@@ -158,12 +158,12 @@ def apply_scaling_and_theme(
     # We use an exponential decay for the saturation factor based on the overshoot.
     overshoot = np.maximum(norm_data, 1.0)
     flat_overshoot = overshoot.ravel()
-    
+
     # Desaturation strength: 0.5 means it turns white fairly quickly (standard filmic).
     # Lower values (e.g. 0.2) stay colorful longer; higher values (e.g. 1.0) snap to white.
     desat_sigma = 0.6
     sat_factor = np.exp(-(flat_overshoot - 1.0) * desat_sigma)
-    
+
     a_chan *= sat_factor
     b_chan *= sat_factor
 
