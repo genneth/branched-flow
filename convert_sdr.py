@@ -15,7 +15,7 @@ from PIL import Image
 from conversion_utils import apply_scaling_and_theme, get_srgb_profile, read_exr, THEMES
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Convert EXR to SDR PNG (sRGB).")
     parser.add_argument("input", help="Input EXR file path")
     parser.add_argument("--output", "-o", help="Output PNG file path")
@@ -31,6 +31,13 @@ def main():
         choices=[0, 90, 180, 270],
         default=0,
         help="Rotate image counter-clockwise by degrees.",
+    )
+    parser.add_argument(
+        "--crop",
+        type=int,
+        nargs=2,
+        metavar=("WIDTH", "HEIGHT"),
+        help="Center crop in pixels after rotation, keeping the full frame's exposure.",
     )
     parser.add_argument(
         "--percentile",
@@ -56,6 +63,13 @@ def main():
         if args.rotate > 0:
             data = np.rot90(data, args.rotate // 90)
 
+        height, width = data.shape
+        crop_width, crop_height = args.crop or (width, height)
+        if not (0 < crop_width <= width and 0 < crop_height <= height):
+            parser.error(
+                f"--crop dimensions must be positive and fit within {width}x{height}"
+            )
+
         print("Applying theme and scaling...")
         # 100 nits = SDR reference white; anything above is clipped below.
         processed_data = apply_scaling_and_theme(
@@ -66,8 +80,11 @@ def main():
             target_cs=colour.RGB_COLOURSPACES["sRGB"],
         )
 
-        # Clamp highlights that exceed SDR range (HDR overshoot has nowhere to go).
-        srgb_linear = np.clip(processed_data, 0, 1)
+        # Normalize on the full master so overlapping crops have identical colors.
+        x = (width - crop_width) // 2
+        y = (height - crop_height) // 2
+        crop = processed_data[y : y + crop_height, x : x + crop_width]
+        srgb_linear = np.clip(crop, 0, 1)
 
         # sRGB OETF: linear → perceptual (≈ gamma 2.2). Must happen *before*
         # quantization so that 8-bit steps are perceptually uniform.

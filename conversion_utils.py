@@ -3,14 +3,9 @@ Shared color-pipeline utilities for all output formats (SDR, HDR, UltraHDR).
 
 Design rationale
 ----------------
-Color theming is done in OkLab because it is *perceptually uniform* — linear
-interpolation between two OkLab stops produces visually even gradients without
-the muddy midtones you get by interpolating in sRGB or even CIE Lab. The
-interpolated OkLab values are converted to CIE XYZ (the hub colorspace), then
-to the target RGB gamut (sRGB for SDR/UltraHDR, BT.2020 for AVIF HDR).
-
-Brightness is expressed in nits so that SDR (100 nits) and HDR (≤1000+ nits)
-share the same code path — only the ``target_nits`` parameter changes.
+Interpolate the palette in Oklab for visually even gradients. Convert via
+CIE XYZ to sRGB for PNG, Display P3 for Ultra HDR JPEG or BT.2020 for AVIF.
+The target brightness is relative to an SDR reference white of 100 nits.
 """
 
 import numpy as np
@@ -32,6 +27,50 @@ THEMES = {
         (0.3, (0.29255, -0.02062, -0.11810)),
         (0.6, (0.60312, -0.07483, -0.10001)),
         (1.0, (0.94719, -0.02081, -0.02425)),
+    ],
+    "lagoon": [
+        (0.0, (0.17153, -0.00072, -0.04463)),
+        (0.18, (0.35160, -0.01408, -0.11646)),
+        (0.38, (0.50964, -0.05819, -0.08603)),
+        (0.60, (0.73236, -0.11810, -0.02540)),
+        (0.82, (0.90003, -0.11344, 0.01629)),
+        (1.0, (0.96230, -0.00044, 0.04872)),
+    ],
+    "opal": [
+        (0.0, (0.15845, 0.00950, -0.04819)),
+        (0.115, (0.35150, 0.03426, -0.13119)),
+        (0.25, (0.51498, -0.03741, -0.09836)),
+        (0.43, (0.75409, -0.11296, -0.03027)),
+        (0.65, (0.89495, 0.04134, 0.04252)),
+        (0.86, (0.72746, 0.13470, 0.10884)),
+        (1.0, (0.96446, -0.00647, 0.05998)),
+    ],
+    "porcelain": [
+        (0.0, (0.92374, 0.00153, 0.03223)),
+        (0.115, (0.83357, -0.00736, -0.00235)),
+        (0.25, (0.68727, -0.04656, -0.03019)),
+        (0.43, (0.49597, -0.04498, -0.06377)),
+        (0.65, (0.30882, -0.01774, -0.07288)),
+        (0.86, (0.27138, 0.05690, -0.04162)),
+        (1.0, (0.58507, 0.16544, 0.11068)),
+    ],
+    "copper": [
+        (0.0, (0.18173, -0.01031, -0.02423)),
+        (0.115, (0.30320, -0.03624, -0.03044)),
+        (0.25, (0.45792, -0.03716, -0.03080)),
+        (0.43, (0.64767, 0.05290, 0.05592)),
+        (0.65, (0.77032, 0.04511, 0.11242)),
+        (0.86, (0.87309, 0.02953, 0.10022)),
+        (1.0, (0.96425, -0.00188, 0.04958)),
+    ],
+    "saffron": [
+        (0.0, (0.20389, -0.01487, -0.01459)),
+        (0.115, (0.36054, -0.05089, -0.04040)),
+        (0.25, (0.51602, -0.08395, -0.02224)),
+        (0.43, (0.73152, -0.07998, 0.03154)),
+        (0.65, (0.91899, -0.01756, 0.13054)),
+        (0.86, (0.71234, 0.13811, 0.12464)),
+        (1.0, (0.97510, -0.00250, 0.03732)),
     ],
     "viridis": [
         (0.0, (0.28536, 0.10164, -0.09106)),
@@ -93,7 +132,7 @@ THEMES = {
 }
 
 
-def get_srgb_profile() -> bytes:
+def get_srgb_profile() -> bytes | None:
     """
     Build an sRGB ICC profile blob for embedding in PNG/JPEG output.
 
@@ -159,8 +198,7 @@ def apply_scaling_and_theme(
     overshoot = np.maximum(norm_data, 1.0)
     flat_overshoot = overshoot.ravel()
 
-    # Desaturation strength: 0.5 means it turns white fairly quickly (standard filmic).
-    # Lower values (e.g. 0.2) stay colorful longer; higher values (e.g. 1.0) snap to white.
+    # Lower values preserve more color in the brightest branches.
     desat_sigma = 0.6
     sat_factor = np.exp(-(flat_overshoot - 1.0) * desat_sigma)
 

@@ -170,7 +170,7 @@ class SourceConfig:
     n_sources: int = 1
     source_spread_px: float = 0.000001  # near-zero ≈ point source
     angle_spread_rad: float = 0.05  # narrow cone keeps branches distinguishable
-    mean_angle_rad: float = -0.3  # slight downward tilt for visual composition
+    mean_angle_rad: float = -0.3  # negative angles point up in image coordinates
     initial_speed: float = 1.0  # px / time-unit; sets kinetic energy scale
 
 
@@ -179,10 +179,8 @@ class SimulationConfig:
     """
     All tunables for a branched-flow simulation run.
 
-    The most important creative lever is ``caustic_fraction`` — it controls
-    *where* the first caustic (bright branch) appears as a fraction of image
-    width. ``potential_strength`` is derived automatically so that theory and
-    visual output stay in agreement when resolution or correlation length change.
+    The target distance to the first caustic, expressed as a fraction of
+    image width, sets the strength of the random potential.
     """
 
     width: int = 2560
@@ -209,9 +207,8 @@ class SimulationConfig:
 
             d_c = 1.5 * lc * (E / V0)^(2/3)
 
-        Solving for V0 lets us place the first caustic at exactly
-        ``caustic_fraction * width`` pixels from the source, regardless of
-        resolution or correlation length.
+        This estimates a typical distance. Individual seeds, drag and bias
+        can move the first visible fold away from the target.
         """
         E = 0.5 * self.source_config.initial_speed**2
         d_c_target = self.width * self.caustic_fraction
@@ -244,7 +241,7 @@ def main() -> None:
         "--caustic_fraction",
         type=float,
         default=0.33,
-        help="Distance to first caustic as fraction of image width",
+        help="Target distance to first caustic as a fraction of image width",
     )
 
     # Source Controls
@@ -297,7 +294,7 @@ def main() -> None:
         "--output",
         type=str,
         default="branched_flow.png",
-        help="Output image filename",
+        help="Preview filename (also saves an EXR), or .exr for density only",
     )
 
     args = parser.parse_args()
@@ -325,25 +322,8 @@ def main() -> None:
         profile=args.profile,
     )
 
-    # Sanity check: verify that the derived V0 reproduces the expected caustic
-    # distance. If these two numbers diverge, the potential_strength property
-    # has a bug or the user overrode something inconsistently.
-    E = 0.5 * config.source_config.initial_speed**2
-    V0 = config.potential_strength
-    lc = config.corr_len_px
-    d_c_theory = 1.5 * lc * (E / V0) ** (2 / 3)
-
-    print("\n--- Universal Theory Check ---")
-    print(f"Kinetic Energy (E):      {E:.4f}")
-    print(f"Potential Strength (V0): {V0:.4f}")
-    print(f"Correlation Length (lc): {lc:.1f} px")
-    print(f"Theoretical d_c:         {d_c_theory:.1f} px")
-    print(
-        f"Target d_c ({config.caustic_fraction * 100:.1f}% width):  {config.width * config.caustic_fraction:.1f} px"
-    )
-    print("------------------------------\n")
-
-    print("GPU Simulation Initializing...")
+    print(f"Target caustic distance: {config.width * config.caustic_fraction:.1f} px")
+    print(f"Potential strength: {config.potential_strength:.4f}")
     print(
         f"Particles: {config.total_particles} | Resolution: {config.width}x{config.height}"
     )
@@ -400,9 +380,7 @@ def main() -> None:
     d_force_y = cuda.to_device(force_y)
     d_force_x = cuda.to_device(force_x)
 
-    # float64 accumulation avoids catastrophic cancellation — millions of small
-    # dt increments into the same pixel would lose precision in float32.
-    # Requires Pascal+ (GTX 10-series or newer) for float64 atomic support.
+    # Millions of small dt increments into one pixel lose precision in float32.
     accumulation_host = np.zeros((config.height, config.width), dtype=np.float64)
     d_accumulation = cuda.to_device(accumulation_host)
 
@@ -479,9 +457,9 @@ def main() -> None:
     print("Downloading result...")
     d_accumulation.copy_to_host(accumulation_host)
 
-    # Normalize by particle count so the density map converges to a
-    # well-defined limit as particles → ∞. This makes the rendering
-    # invariant under particle count and dt — both only affect noise level.
+    # Estimate mean residence time per particle. More particles reduce
+    # sampling noise. The dt weight accounts for the number of deposits,
+    # though changing dt also changes the integration error.
     accumulation_host /= config.total_particles
 
     print("Rendering...")
