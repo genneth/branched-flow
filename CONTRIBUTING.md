@@ -2,7 +2,7 @@
 
 Start with the [rendering guide](README.md#render-your-first-image). Use
 `uv sync --locked` to reproduce the environment and keep render outputs out of
-Git. The two example images live in [examples](examples/).
+Git. The README images live in [examples](examples/).
 
 ## Check a change
 
@@ -48,6 +48,11 @@ Add palettes to `THEMES` in [conversion_utils.py](conversion_utils.py). All
 three commands read their choices from that table. Use increasing positions
 from 0 to 1 and Oklab coordinates for each colour. Check the result on a
 density ramp and an existing EXR.
+
+For the black backgrounds in Cobalt, Kintsugi and Celadon, `_dark_palette`
+uses two black stops at 0 and 0.012. It converts eight sRGB hex colours
+to Oklab for the remaining stops. This keeps every density up to 1.2% of
+the reference density black, regardless of the number of particles.
 
 The selected percentile of positive densities maps to the last stop.
 Brighter pixels lose chroma gradually and gain luminance in linear light.

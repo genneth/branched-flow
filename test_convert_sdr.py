@@ -61,6 +61,25 @@ class TestWallpaper(unittest.TestCase):
         luminance = pixels @ [0.2126, 0.7152, 0.0722]
         self.assertTrue(np.all(np.diff(luminance) > 0))
 
+    def test_dark_palettes_hold_black_through_low_densities(self) -> None:
+        density = np.array([[0, 0.001, 0.006, 0.012, 0.43, 0.94, 1]], dtype=np.float32)
+        for theme, middle, highlight in [
+            ("cobalt", "78b2cf", "fb5937"),
+            ("kintsugi", "5d7778", "ffe69c"),
+            ("celadon", "369887", "ffcf89"),
+        ]:
+            for scale in (0.125, 1, 64):
+                with self.subTest(theme=theme, scale=scale):
+                    OpenEXR.File({}, {"Y": density * scale}).write(str(self.master))
+                    pixels = self.render("--theme", theme, "--percentile", "100")[0]
+                    np.testing.assert_array_equal(pixels[:4], 0)
+                    expected = np.frombuffer(
+                        bytes.fromhex(middle + highlight), dtype=np.uint8
+                    )
+                    np.testing.assert_allclose(
+                        pixels[4:6], expected.reshape(2, 3), atol=1
+                    )
+
     def test_palette_endpoints_at_reference_exposure(self) -> None:
         for theme, background, peak in [
             ("opal", "0a0921", "fff4c6"),

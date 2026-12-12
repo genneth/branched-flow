@@ -13,6 +13,19 @@ import OpenEXR
 import Imath
 import colour
 
+
+def _dark_palette(srgb_hex: str) -> list[tuple[float, tuple[float, float, float]]]:
+    """Keep the first 1.2% of normalised density black, then interpolate in Oklab."""
+    positions = (0.06, 0.14, 0.26, 0.43, 0.63, 0.80, 0.94, 1.0)
+    black = (0.0, 0.0, 0.0)
+    stops = [(0.0, black), (0.012, black)]
+    for position, color in zip(positions, srgb_hex.split(), strict=True):
+        rgb = np.frombuffer(bytes.fromhex(color), dtype=np.uint8) / 255
+        lightness, a, b = colour.XYZ_to_Oklab(colour.sRGB_to_XYZ(rgb))
+        stops.append((position, (lightness, a, b)))
+    return stops
+
+
 # Theme stops are (t, (L, a, b)) tuples in OkLab. ``t`` is a normalized
 # intensity position [0, 1]; the pipeline linearly interpolates between stops.
 THEMES = {
@@ -54,6 +67,11 @@ THEMES = {
         (0.86, (0.27138, 0.05690, -0.04162)),
         (1.0, (0.58507, 0.16544, 0.11068)),
     ],
+    "cobalt": _dark_palette("061321 143962 296999 78b2cf d1e4e8 fff2da fb5937 ed321e"),
+    "kintsugi": _dark_palette(
+        "0c1116 1b2b36 24434b 5d7778 9b9690 f1aa57 ffe69c fff3e3"
+    ),
+    "celadon": _dark_palette("021713 063632 135e55 369887 7aceac c3f1c5 ffcf89 fff1c6"),
     "copper": [
         (0.0, (0.18173, -0.01031, -0.02423)),
         (0.115, (0.30320, -0.03624, -0.03044)),

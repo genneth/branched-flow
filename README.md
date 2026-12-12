@@ -2,12 +2,14 @@
 
 A GPU particle simulation for making abstract art and wallpapers.
 
-![A narrow beam splitting into fine red and orange branches](examples/branched_flow.jpg)
+![One simulation in three palettes on pure black. From left to right, Cobalt, Kintsugi and Celadon.](examples/dark-palettes.jpg)
 
 Particles travel through a smooth random landscape. Small deflections bring
 neighbouring paths together, forming bright folds called *caustics*. Each pixel
 records how long particles spent there. Save that density map once, then explore
 different colours, exposures and crops without running the simulation again.
+The [foldable wallpaper recipe](#make-a-wallpaper-for-a-folding-phone) reproduces
+all three images above.
 
 ## Render your first image
 
@@ -24,6 +26,8 @@ uv run python convert_sdr.py flow.exr --theme sunset -o sunset.png
 Open `flow.png` for a bright preview and `sunset.png` for the same paths in a
 different palette. Keep `flow.exr` to make more versions. To skip the preview,
 give `main.py` an output name ending in `.exr`.
+
+![A narrow beam splitting into fine red and orange branches](examples/branched_flow.jpg)
 
 ## Make a wallpaper for a folding phone
 
@@ -45,8 +49,23 @@ uv run python convert_sdr.py porcelain.exr --rotate 90 --theme porcelain \
   --percentile 98.25 -o porcelain.png
 ```
 
-Set `porcelain.png` as a static wallpaper and use the phone's wallpaper colour
-picker to choose system accents. The clocks and controls above are mockups.
+### Try a black background
+
+Reuse `porcelain.exr` to draw the same folds in blue and vermilion, gold or
+jade. These palettes keep the faintest traces at pure black (`#000000`).
+The PNGs below use the same dimensions as the cream version.
+
+```sh
+uv run python convert_sdr.py porcelain.exr --rotate 90 --theme cobalt \
+  --percentile 98.25 -o cobalt.png
+uv run python convert_sdr.py porcelain.exr --rotate 90 --theme kintsugi \
+  --percentile 97.5 -o kintsugi.png
+uv run python convert_sdr.py porcelain.exr --rotate 90 --theme celadon \
+  --percentile 98.25 -o celadon.png
+```
+
+Set any of the PNGs as a static wallpaper and use the phone's wallpaper
+colour picker to choose system accents. The clocks and controls above are mockups.
 
 To preview each screen separately, add `--crop 1140 2616` for the cover or
 `--crop 2248 2480` for the inner display. Give each PNG its own output name.
@@ -70,7 +89,7 @@ shift fine branches. For a closer preview, vary only the particle count.
 | `--angle_spread` | Widens the fan of initial directions as it increases. |
 | `--corr_len` | Smooths the landscape as it increases. |
 | `--n_sources` | Places more emitters along the starting edge. |
-| `--theme` | Try `opal` for cyan and coral, `copper` for warm highlights or `porcelain` for dark lines on cream. |
+| `--theme` | Changes the palette. Run `uv run python convert_sdr.py --help` to list all choices. |
 | `--percentile` | Sets which density reaches the end of the palette. Lower values bring out faint paths. |
 
 ## Export formats
