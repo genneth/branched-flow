@@ -21,6 +21,8 @@ wheels/
 *.avif
 *.jpg
 *.jpeg
+!examples/find-n6.jpg
+!examples/branched_flow.jpg
 
 # Editor directories
 .idea/
