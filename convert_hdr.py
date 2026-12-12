@@ -3,8 +3,8 @@ Convert a raw simulation EXR to HDR display formats (AVIF + UltraHDR JPEG).
 
 Two formats are produced because HDR support is fragmented across platforms:
 
-- **AVIF** (BT.2020 / PQ transfer): widest gamut, proper HDR metadata, plays
-  well on Chrome and Android. Requires FFmpeg with libsvtav1.
+- **AVIF** uses BT.2020 primaries and PQ encoding. Requires FFmpeg with
+  zscale and libsvtav1.
 - **UltraHDR JPEG** (Display P3 gamut / linear transfer): Google's gain-map
   format for Android and recent Chrome builds. Falls back gracefully to an SDR
   JPEG on non-HDR viewers.
@@ -20,6 +20,7 @@ import argparse
 import sys
 import os
 import subprocess
+import tempfile
 import numpy as np
 import imagecodecs
 import colour
@@ -28,7 +29,7 @@ import Imath
 from conversion_utils import apply_scaling_and_theme, read_exr, THEMES
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
         description="Convert EXR to HDR (generates both AVIF and UltraHDR JPEG)."
     )
@@ -66,8 +67,7 @@ def main():
     output_avif = base_name + ".avif"
     output_jpg = base_name + ".jpg"
 
-    print("=== Starting Dual Format HDR Conversion ===")
-
+    failed = False
     print(f"Loading {args.input}...")
     try:
         data = read_exr(args.input)
@@ -90,7 +90,6 @@ def main():
 
         # FFmpeg reads from disk, so we write a temp EXR with the themed,
         # BT.2020 linear-light data for it to PQ-encode.
-        temp_file = "temp_hdr_input.exr"
         height, width, _ = scaled_data.shape
         header = OpenEXR.Header(width, height)
         header["channels"] = {
@@ -101,10 +100,6 @@ def main():
         r_data = scaled_data[:, :, 0].astype(np.float32).tobytes()
         g_data = scaled_data[:, :, 1].astype(np.float32).tobytes()
         b_data = scaled_data[:, :, 2].astype(np.float32).tobytes()
-
-        exr = OpenEXR.OutputFile(temp_file, header)
-        exr.writePixels({"R": r_data, "G": g_data, "B": b_data})
-        exr.close()
 
         # SMPTE ST 2086 mastering display metadata — BT.2020 primaries and
         # white point (D65). Players use this to tone-map when the display
@@ -132,11 +127,7 @@ def main():
         #      transfer from linear light, staying in BT.2020 primaries
         #   3. zscale m=bt2020nc      — set YCbCr matrix for 4:2:0 chroma subsampling
         #   4. format=yuv420p10le     — 10-bit 4:2:0, the standard HDR container format
-        ffmpeg_cmd = [
-            "ffmpeg",
-            "-y",
-            "-i",
-            temp_file,
+        ffmpeg_options = [
             "-vf",
             "format=gbrpf32le,zscale=pin=bt2020:p=bt2020:tin=linear:t=smpte2084,zscale=m=bt2020nc,format=yuv420p10le",
             "-c:v",
@@ -160,14 +151,25 @@ def main():
             output_avif,
         ]
 
-        print("Running FFmpeg...")
-        subprocess.run(ffmpeg_cmd, check=True)
+        # Keep the intermediate alongside the output, with a unique name per run.
+        with tempfile.NamedTemporaryFile(
+            dir=os.path.dirname(output_avif) or ".",
+            suffix=".exr",
+            delete_on_close=False,
+        ) as temp:
+            temp.close()
+            exr = OpenEXR.OutputFile(temp.name, header)
+            try:
+                exr.writePixels({"R": r_data, "G": g_data, "B": b_data})
+            finally:
+                exr.close()
+            subprocess.run(
+                ["ffmpeg", "-y", "-i", temp.name, *ffmpeg_options], check=True
+            )
         print(f"Success! Saved to {output_avif}")
     except Exception as e:
-        print(f"Error converting to AVIF: {e}")
-    finally:
-        if os.path.exists(temp_file):
-            os.remove(temp_file)
+        failed = True
+        print(f"Error converting to AVIF: {e}", file=sys.stderr)
 
     print("-" * 40)
 
@@ -207,9 +209,11 @@ def main():
         print(f"Success! Ultra HDR JPEG saved to {output_jpg}")
 
     except Exception as e:
-        print(f"Error converting to UltraHDR: {e}")
+        failed = True
+        print(f"Error converting to Ultra HDR JPEG: {e}", file=sys.stderr)
 
-    print("=== All Conversions Complete ===")
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
